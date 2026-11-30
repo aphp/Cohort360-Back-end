@@ -3,6 +3,9 @@ from unittest.mock import patch, MagicMock
 from django.test import TestCase
 from admin_cohort.services.auth import OIDCAuth, OIDCAuthConfig, get_issuer_certs, build_oidc_configs
 from requests.exceptions import RequestException
+from rest_framework_simplejwt.exceptions import InvalidToken
+
+from admin_cohort.exceptions import ServerError
 
 
 class OIDCAuthTestCase(TestCase):
@@ -105,6 +108,23 @@ class OIDCAuthTestCase(TestCase):
             with patch("requests.post", return_value=MagicMock(status_code=400, text="Error")):
                 with self.assertRaises(Exception):
                     self.oidc_auth.refresh_token(token="old_refresh_token")
+
+    def test_refresh_token_refused_logs_oidc_server_response(self):
+        body = '{"error":"invalid_grant","error_description":"Session not active"}'
+        with patch.object(OIDCAuth, "decode_token", return_value={"azp": "client123"}):
+            with patch("requests.post", return_value=MagicMock(status_code=400, text=body)):
+                with self.assertLogs("admin_cohort.services.auth", level="WARNING") as logs:
+                    with self.assertRaises(InvalidToken):
+                        self.oidc_auth.refresh_token(token="old_refresh_token")
+        self.assertIn("Session not active", logs.output[0])
+
+    def test_refresh_token_oidc_server_unreachable(self):
+        with patch.object(OIDCAuth, "decode_token", return_value={"azp": "client123"}):
+            with patch("requests.post", side_effect=RequestException("Connection refused")):
+                with self.assertLogs("admin_cohort.services.auth", level="ERROR") as logs:
+                    with self.assertRaises(ServerError):
+                        self.oidc_auth.refresh_token(token="old_refresh_token")
+        self.assertIn("Connection refused", logs.output[0])
 
     def test_retrieve_username(self):
         with patch.object(OIDCAuth, "decode_token", return_value={"preferred_username": "test_user"}):

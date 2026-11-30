@@ -174,11 +174,11 @@ class OIDCAuth(Auth):
             response = requests.post(url=oidc_conf.token_url, data=data, timeout=HTTP_REQUEST_TIMEOUT)
             if response.status_code == status.HTTP_200_OK:
                 return OIDCAuthTokens(**response.json())
-            raise InvalidToken("Token is invalid or expired")
-        except InvalidTokenError as e:
-            raise e
         except Exception as e:
+            logger.error(f"Error refreshing token: {e}")
             raise ServerError(f"Error refreshing token: {e}")
+        logger.warning(f"Token refresh refused by OIDC server: {response.status_code} {response.text}")
+        raise InvalidToken("Token is invalid or expired")
 
     def authenticate(self, token: str) -> str:
         decoded_token = self.decode_token(token=token, verify_signature=False)
