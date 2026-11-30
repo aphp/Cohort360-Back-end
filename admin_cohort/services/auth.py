@@ -175,7 +175,8 @@ class OIDCAuth(Auth):
             if response.status_code == status.HTTP_200_OK:
                 return OIDCAuthTokens(**response.json())
         except Exception as e:
-            logger.exception("Error refreshing token")
+            # no exc_info: mail_admins HTML reports would include the client secret and refresh token from frame locals
+            logger.error(f"Error refreshing token: {e}")
             raise ServerError(f"Error refreshing token: {e}")
         logger.warning(f"Token refresh refused by OIDC server: {response.status_code} {response.text}")
         raise InvalidToken("Token is invalid or expired")

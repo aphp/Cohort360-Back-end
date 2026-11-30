@@ -124,7 +124,8 @@ class OIDCAuthTestCase(TestCase):
                 with self.assertLogs("admin_cohort.services.auth", level="ERROR") as logs:
                     with self.assertRaises(ServerError):
                         self.oidc_auth.refresh_token(token="old_refresh_token")
-        self.assertIsNotNone(logs.records[0].exc_info)
+        self.assertIn("Connection refused", logs.output[0])
+        self.assertIsNone(logs.records[0].exc_info)
 
     def test_retrieve_username(self):
         with patch.object(OIDCAuth, "decode_token", return_value={"preferred_username": "test_user"}):
