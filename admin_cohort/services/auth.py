@@ -175,7 +175,7 @@ class OIDCAuth(Auth):
             if response.status_code == status.HTTP_200_OK:
                 return OIDCAuthTokens(**response.json())
         except Exception as e:
-            logger.error(f"Error refreshing token: {e}")
+            logger.exception("Error refreshing token")
             raise ServerError(f"Error refreshing token: {e}")
         logger.warning(f"Token refresh refused by OIDC server: {response.status_code} {response.text}")
         raise InvalidToken("Token is invalid or expired")
