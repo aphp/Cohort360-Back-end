@@ -62,6 +62,8 @@ class LogoutView(viewsets.GenericViewSet):
 
 
 class TokenRefreshView(viewsets.GenericViewSet):
+    authentication_classes = []
+    permission_classes = []
     http_method_names = ["post"]
 
     def post(self, request, *args, **kwargs):

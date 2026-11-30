@@ -221,6 +221,19 @@ class RefreshTokenTests(AuthBaseTests):
         response = TokenRefreshView.as_view({"post": "post"})(request)
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
 
+    @mock.patch("admin_cohort.views.auth.auth_service.refresh_token")
+    def test_refresh_token_with_expired_access_token(self, mock_refresh_token: MagicMock):
+        mock_refresh_token.return_value = JWTAuthTokens(access="aaa", refresh="rrr")
+        request = self.factory.post(
+            path=self.refresh_url,
+            content_type="application/json",
+            data={"refresh_token": "any-jwt-token"},
+            headers={"Authorization": "Bearer expired-access-token", settings.AUTHORIZATION_METHOD_HEADER: settings.JWT_AUTH_MODE},
+        )
+        self._add_session_to_request(request)
+        response = TokenRefreshView.as_view({"post": "post"})(request)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+
 
 class LogoutTests(AuthBaseTests):
     def setUp(self):
