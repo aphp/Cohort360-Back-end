@@ -28,7 +28,7 @@ environ.Env.read_env(BASE_DIR / ".env")
 NOTSET = environ.Env.NOTSET
 
 BACKEND_HOST = env.str("BACKEND_HOST", default="localhost:8000")
-BACKEND_URL = f"https://{BACKEND_HOST}"
+BACKEND_URL = env.str("BACKEND_URL", default=f"https://{BACKEND_HOST}")
 FRONTEND_URL = env.str("FRONTEND_URL", default="http://localhost:3000")
 FRONTEND_URLS = env.str("FRONTEND_URLS", default="http://localhost:3000").split(",")
 
@@ -177,23 +177,6 @@ DATABASES = {
     }
 }
 
-if "accesses_perimeters" in INCLUDED_APPS:
-    DATABASES["accesses_perimeters"] = {
-        "ENGINE": "django.db.backends.postgresql",
-        "NAME": env("PERIMETERS_SOURCE_DB_NAME"),
-        "USER": env("PERIMETERS_SOURCE_DB_USER"),
-        "PASSWORD": env("PERIMETERS_SOURCE_DB_PASSWORD"),
-        "HOST": env("PERIMETERS_SOURCE_DB_HOST"),
-        "PORT": env("PERIMETERS_SOURCE_DB_PORT"),
-        "TEST": {"NAME": f"test_{env('PERIMETERS_SOURCE_DB_NAME')}"},
-        "DISABLE_SERVER_SIDE_CURSORS": True,
-        "TIME_ZONE": None,
-        "CONN_HEALTH_CHECKS": False,
-        "CONN_MAX_AGE": 0,
-        "AUTOCOMMIT": True,
-        "OPTIONS": {"options": f"-c search_path={env('PERIMETERS_SOURCE_DB_SCHEMA', default='public')}"},
-    }
-
 WSGI_APPLICATION = "admin_cohort.wsgi.application"
 
 ROOT_URLCONF = "admin_cohort.urls"
@@ -219,6 +202,14 @@ ENABLE_OIDC_AUTH = env.bool("ENABLE_OIDC_AUTH", default=False)
 AUTHENTICATION_BACKENDS = ["admin_cohort.auth.auth_backends.JWTAuthBackend"]
 if ENABLE_OIDC_AUTH:
     AUTHENTICATION_BACKENDS.append("admin_cohort.auth.auth_backends.OIDCAuthBackend")
+
+# Droits applicatifs lus dans les groupes AD du token Keycloak, attribués par Port'Hab
+PORTHAB_RIGHTS_ENABLED = env.bool("PORTHAB_RIGHTS_ENABLED", default=False)
+PORTHAB_GROUP_PREFIX = env.str("PORTHAB_GROUP_PREFIX", default="EDS")
+PORTHAB_API_URL = env.str("PORTHAB_API_URL", default="")
+PORTHAB_SERVICE_TOKEN_URL = env.str("PORTHAB_SERVICE_TOKEN_URL", default="")
+PORTHAB_SERVICE_CLIENT_ID = env.str("PORTHAB_SERVICE_CLIENT_ID", default="")
+PORTHAB_SERVICE_CLIENT_SECRET = env.str("PORTHAB_SERVICE_CLIENT_SECRET", default="")
 
 REST_FRAMEWORK = {
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],

@@ -2,6 +2,96 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.34.0] - 2026-12-01
+
+### 🚀 Features
+
+- *(accesses)* Lire les droits port'hab dans le token keycloak
+- *(accesses)* Demander à port'hab les droits de l'agent impersonné
+- *(auth)* Reactivate deleted agents holding porthab rights
+- *(3643)* Add export purpose and project details models
+- *(3643)* Expose export purpose and project details in the api
+- *(3643)* Copy purpose in relaunch and accept a null motivation
+- *(3644)* Find the reference export for prefill
+- *(3644)* Add the route to prefill the export purpose
+- *(3645)* Add right to extract export purposes
+- *(3645)* Add the route to extract export purposes
+- *(3520)* Envoyer les jobs au nouveau SJS en JSON avec le token de l'utilisateur
+- *(3520)* Transmettre le token de l'utilisateur à l'annulation des comptages
+- *(3520)* Rafraîchissement programmé avec la requête du snapshot et le token système
+- *(3520)* Envoyer le mode estimate au SJS pour le comptage global
+- *(3614)* Synchroniser les périmètres uniquement depuis FHIR et supprimer l'app OMOP accesses_perimeters
+- *(3614)* Lire cohort_id et cohort_size des périmètres depuis FHIR List au lieu de créer des cohortes virtuelles
+- *(3614)* Option --dry-run/--apply obligatoire pour compare_fhir_perimeters
+- *(3579)* Migrer les requête et filtres sauvgardés contenant des critères de visite sur la biologie
+- *(3579)* Correction retour sur la PR
+- *(3579)* Add test for coverage < 80%
+- *(3579)* Correction suggestion sonar
+- *(3583)* Écrire la migration positionnant l'étape d'onboarding des utilisateurs existants à -1
+- *(3580)* Creation de la commande d'export des utilisateur impacté
+- *(3580)* Ajout de testes et correction sonar
+- *(3580)* Correction typage
+- *(3580)* Correction après code review
+- *(3580)* Creation de la commande d'export des utilisateur impacté (#657)
+- *(3580)* Export plus d'info sur les utilisateur impacté par le patch v170
+- *(3580)* Neutraliser les formulaire dans les cellules du csv d'export
+- *(3580)* Export plus d'info sur les utilisateur impacté par le patch v170 (#661)
+- *(sjs)* Url de callback configurable via QUERY_EXECUTOR_CALLBACK_URL
+- *(sjs)* Le back fixe l'url de callback complète à partir de BACKEND_URL
+
+### 🐛 Bug Fixes
+
+- *(doublons-groupid)* Ignore other owners' cohorts in cohort-rights and soft delete duplicated cohorts
+- *(doublons-groupid)* Ignorer les cohortes d'autres propriétaires dans cohort-rights (#637)
+- *(accesses)* Encoder l'identifiant de l'agent dans l'url port'hab
+- *(accesses)* Drop the porthab service token when it is rejected
+- *(auth)* Create porthab agents without a duplicate email
+- *(auth)* Keep the email out of the duplicate warning
+- *(accesses)* Impersonate with native accesses when porthab is unavailable
+- *(accesses)* Check role and perimeter rights when creating an access #3739
+- *(exports)* Exclude the MdF questionnaire from questionnaireResponse exports
+- *(exports)* Reject questionnaireResponse sub-tables requested on their own
+- *(exports)* Check stored tables again before sending an export
+- *(3520)* Passer le comptage à finished quand le callback porte group.count
+- *(3614)* Utiliser logger.exception dans le except de la synchro des périmètres
+- *(3614)* Appliquer la synchro des périmètres dans une seule transaction
+- *(3520)* Renuméroter les migrations cohort BC 3.2 après la 0027 de develop
+- *(cohort)* Keep soft deleted snapshots and filters deleted when patching queries
+
+### 🚜 Refactor
+
+- *(accesses)* Renommer la clé de cache du jeton de service
+- *(accesses)* Apply sonar suggestions on porthab client
+- *(exports)* Clarify table checks and share name normalization
+- *(3520)* Ne plus décider du pseudo côté Django
+- *(3520)* Supprimer la traduction FHIR -> Solr côté Django
+
+### 📚 Documentation
+
+- *(3520)* Retirer USE_SOLR et TEST_FHIR_QUERIES de la configuration
+
+### 🧪 Testing
+
+- *(accesses)* Check that every right sets who can manage a role having it
+
+### ⚙️ Miscellaneous Tasks
+
+- Auto-assign pull requests to their author
+- Skip bot-authored pull requests in auto-assign
+- Block pull requests labelled DO NOT MERGE or BC on the wrong base
+- Run pr-target-guard last and re-run it on label changes
+- Read the pull request through GraphQL in pr-target-guard
+- Remind to flag deployment actions in the PR template
+- Release 3.33.1
+
+### ◀️ Revert
+
+- Fix(exports): exclude the MdF questionnaire from questionnaireResponse exports
+
+### Build
+
+- *(deps)* Bump pyasn1 to 0.6.5
+
 ## [3.33.1] - 2026-11-09
 
 ### 🚀 Features

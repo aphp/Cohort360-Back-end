@@ -12,6 +12,7 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import extend_schema, OpenApiParameter
 from rest_framework import status
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 
 from accesses.services.accesses import accesses_service
@@ -20,6 +21,7 @@ from admin_cohort.permissions import IsAuthenticated
 from admin_cohort.tools.cache import cache_response
 from admin_cohort.tools.request_log_mixin import RequestLogMixin
 from accesses.models import Access
+from accesses.porthab import porthab_access
 from accesses.permissions import AccessesPermission
 from accesses.serializers import AccessSerializer, DataRightSerializer, ExpiringAccessesSerializer
 
@@ -114,6 +116,11 @@ class AccessViewSet(RequestLogMixin, BaseViewSet):
         _logger.info("Access created by user %s - request data: %s", request.user.username, request.data)
         return resp
 
+    def perform_create(self, serializer):
+        if not accesses_service.can_user_manage_access(user=self.request.user, target_access=serializer.validated_data):
+            raise PermissionDenied("You are not allowed to manage accesses for this role on this perimeter")
+        serializer.save()
+
     @extend_schema(request=AccessSerializer, responses={status.HTTP_200_OK: AccessSerializer})
     def partial_update(self, request, *args, **kwargs):
         try:
@@ -159,6 +166,8 @@ class AccessViewSet(RequestLogMixin, BaseViewSet):
                     data={"message": f"No accesses to expire in the next {settings.ACCESS_EXPIRY_FIRST_ALERT_IN_DAYS} days"},
                     status=status.HTTP_200_OK,
                 )
+        elif (access := porthab_access(user)) is not None:
+            accesses = [*accesses, access]
         return Response(data=self.get_serializer(accesses, many=True).data, status=status.HTTP_200_OK)
 
     @extend_schema(responses={status.HTTP_200_OK: AccessSerializer(many=True)})

@@ -12,17 +12,27 @@ from requests.exceptions import RequestException
 from rest_framework import status
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
+from rest_framework.generics import get_object_or_404
 from rest_framework.response import Response
 
 from admin_cohort.tools import join_qs
 from admin_cohort.tools.cache import cache_response
+from admin_cohort.tools.csv_response import build_csv_response
 from admin_cohort.tools.request_log_mixin import RequestLogMixin
 from admin_cohort.types import JobStatus
+from cohort.models import CohortResult
 from exports.exceptions import FilesNoLongerAvailable, BadRequestError, StorageProviderException, HdfsServerUnreachable
 from exports.models import Export, ExportTable
-from exports.permissions import ExportPermission, RetryExportPermission, ExportLogsPermission
-from exports.serializers import ExportSerializer, ExportsListSerializer, ExportCreateSerializer
+from exports.permissions import ExportPermission, RetryExportPermission, ExportLogsPermission, ExtractExportPurposesPermission
+from exports.serializers import (
+    ExportSerializer,
+    ExportsListSerializer,
+    ExportCreateSerializer,
+    ExportPurposePrefillSerializer,
+    ExportPurposesExtractionQuerySerializer,
+)
 from exports.services.export import export_service
+from exports.services.export_purposes_extraction import COLUMNS, export_purposes_extraction_service
 from exports.views import ExportsBaseViewSet
 
 logger = logging.getLogger(__name__)
@@ -87,10 +97,12 @@ class ExportViewSet(RequestLogMixin, ExportsBaseViewSet):
             return [RetryExportPermission()]
         if self.action == self.logs.__name__:
             return [ExportLogsPermission()]
+        if self.action == self.purposes_extraction.__name__:
+            return [ExtractExportPurposesPermission()]
         return super().get_permissions()
 
     def should_log(self, request, response):
-        return super().should_log(request, response) or self.action == self.download.__name__
+        return super().should_log(request, response) or self.action in (self.download.__name__, self.purposes_extraction.__name__)
 
     @extend_schema(
         parameters=[OpenApiParameter("return_full_objects", OpenApiTypes.BOOL)],
@@ -145,6 +157,38 @@ class ExportViewSet(RequestLogMixin, ExportsBaseViewSet):
             logger.exception(f"Export[{kwargs.get('uuid')}] Storage provider error: {e}")
             return Response(data="Storage provider error", status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+    @extend_schema(
+        parameters=[OpenApiParameter("cohort", OpenApiTypes.UUID, required=True)],
+        responses={status.HTTP_200_OK: ExportPurposePrefillSerializer, status.HTTP_204_NO_CONTENT: None},
+    )
+    @action(detail=False, methods=["get"], url_path="prefill-purpose")
+    def prefill_purpose(self, request, *args, **kwargs):
+        cohort = get_object_or_404(CohortResult, pk=request.query_params.get("cohort"), owner=request.user)
+        reference_export = export_service.get_prefill_reference_export(cohort=cohort, user=request.user)
+        if reference_export is None:
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        return Response(data=ExportPurposePrefillSerializer(reference_export).data, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        parameters=[ExportPurposesExtractionQuerySerializer],
+        responses={(status.HTTP_200_OK, "text/csv"): OpenApiTypes.BINARY, status.HTTP_204_NO_CONTENT: None},
+    )
+    @action(detail=False, methods=["get"], url_path="purposes-extraction")
+    def purposes_extraction(self, request, *args, **kwargs):
+        """
+        Extract the purposes and projects declared on CSV and XLSX exports, for all users
+        """
+        query = ExportPurposesExtractionQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        exports = export_purposes_extraction_service.get_exports(**query.validated_data)
+        if not exports.exists():
+            return Response(status=status.HTTP_204_NO_CONTENT)
+        return build_csv_response(
+            columns=COLUMNS,
+            rows=export_purposes_extraction_service.build_rows(exports=exports),
+            filename=export_purposes_extraction_service.get_filename(),
+        )
+
     @extend_schema(responses={status.HTTP_200_OK: OpenApiTypes.STR})
     @action(detail=True, methods=["post"], url_path="retry")
     def retry(self, request, *args, **kwargs):
@@ -166,6 +210,7 @@ class ExportViewSet(RequestLogMixin, ExportsBaseViewSet):
         # Build export data from the original export
         export_data = {
             "motivation": original_export.motivation,
+            "purpose": original_export.purpose,
             "nominative": original_export.nominative,
             "shift_dates": original_export.shift_dates,
             "output_format": original_export.output_format,
@@ -173,6 +218,15 @@ class ExportViewSet(RequestLogMixin, ExportsBaseViewSet):
         }
         if original_export.datalab:
             export_data["datalab"] = original_export.datalab.pk
+        project_details = getattr(original_export, "project_details", None)
+        if project_details:
+            # Each export owns its details: the serializer creates a copy for the new export
+            export_data["project_details"] = {
+                "title": project_details.title,
+                "project_leader": project_details.project_leader,
+                "start_date": project_details.start_date,
+                "end_date": project_details.end_date,
+            }
 
         # Build export_tables data from original export tables
         tables = []

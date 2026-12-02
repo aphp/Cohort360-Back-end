@@ -6,6 +6,7 @@ from rest_framework import permissions
 from rest_framework.permissions import IsAuthenticated, SAFE_METHODS
 
 from accesses.models import Role
+from accesses.porthab import porthab_role
 from accesses.services.accesses import accesses_service
 from accesses.services.roles import roles_service
 from admin_cohort.models import User
@@ -21,10 +22,13 @@ class IsAuthenticatedReadOnly(IsAuthenticated):
 
 
 def get_bound_roles(user: User) -> List[Role]:
-    return [r for a in accesses_service.get_user_valid_accesses(user) if (r := a.role) is not None]
+    roles = [r for a in accesses_service.get_user_valid_accesses(user) if (r := a.role) is not None]
+    if (role := porthab_role(user)) is not None:
+        roles.append(role)
+    return roles
 
 
-def can_user_manage_accesses(user: User) -> bool:
+def can_user_manage_any_access(user: User) -> bool:
     return any(roles_service.role_allows_to_manage_accesses(r) for r in get_bound_roles(user))
 
 
@@ -70,7 +74,7 @@ class RolesPermission(permissions.BasePermission):
 class AccessesPermission(permissions.BasePermission):
     def has_permission(self, request, view):
         if request.method in ["POST", "PATCH", "DELETE"]:
-            return can_user_manage_accesses(request.user)
+            return can_user_manage_any_access(request.user)
         return request.method in permissions.SAFE_METHODS and can_user_read_accesses(request.user)
 
     def has_object_permission(self, request, view, obj):
