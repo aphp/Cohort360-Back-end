@@ -52,7 +52,6 @@ PURPOSE_LABELS = {
 # Datetimes are stored in UTC, but the file is read by users in France: dates and date bounds use the Paris time
 USERS_TIMEZONE = ZoneInfo("Europe/Paris")
 VALUES_SEPARATOR = " | "
-DATE_FORMAT = "%d/%m/%Y"
 DATETIME_FORMAT = "%d/%m/%Y %H:%M"
 
 
@@ -91,8 +90,9 @@ class ExportPurposesExtractionService:
         return {user_id: list(names) for user_id, names in names_by_user.items()}
 
     @staticmethod
-    def format_date(value: Optional[date]) -> str:
-        return value.strftime(DATE_FORMAT) if value else ""
+    def format_partial_date(value: str) -> str:
+        # Partial ISO date shown in the French order, at the precision entered: 2026-03 -> 03/2026
+        return "/".join(reversed(value.split("-")))
 
     def build_row(self, export: Export, profiles_and_perimeters: List[tuple]) -> List[str]:
         owner = export.owner
@@ -116,8 +116,8 @@ class ExportPurposesExtractionService:
             details.project_leader if details else "",
             # Protocol: not collected yet
             "",
-            self.format_date(details.start_date) if details else "",
-            self.format_date(details.end_date) if details else "",
+            self.format_partial_date(details.start_date) if details else "",
+            self.format_partial_date(details.end_date) if details else "",
             # Execution condition: not collected yet
             "",
         ]

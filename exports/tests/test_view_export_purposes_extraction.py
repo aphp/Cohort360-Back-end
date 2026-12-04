@@ -66,7 +66,7 @@ class ExportPurposesExtractionTest(ExportsTestBase):
     def test_extraction_returns_a_safe_csv_file_with_the_expected_columns(self):
         export = self.create_export(created_on=date(2026, 11, 2), purpose=ExportPurpose.INTERNAL_RESEARCH.value)
         title = '=HYPERLINK("http://example.com")'
-        ExportProjectDetails.objects.create(export=export, title=title, project_leader="Jane Doe")
+        ExportProjectDetails.objects.create(export=export, title=title, project_leader="Jane Doe", start_date="2026", end_date="2027")
         response = self.extract(query="output_format=csv")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(response.headers["content-type"], "text/csv; charset=utf-8")
@@ -119,7 +119,7 @@ class ExportPurposesExtractionTest(ExportsTestBase):
     def test_extraction_row_content(self):
         research_export = self.create_export(created_on=date(2026, 11, 2), purpose=ExportPurpose.INTERNAL_RESEARCH.value)
         ExportProjectDetails.objects.create(
-            export=research_export, title="Project X", project_leader="Jane Doe", start_date=date(2026, 1, 15), end_date=None
+            export=research_export, title="Project X", project_leader="Jane Doe", start_date="2026-01-15", end_date="2027"
         )
         self.create_export(created_on=date(2026, 11, 3), purpose=ExportPurpose.CARE_SUPPORT.value, job_status=JobStatus.failed)
         self.create_export(created_on=date(2026, 11, 4))
@@ -136,7 +136,7 @@ class ExportPurposesExtractionTest(ExportsTestBase):
         self.assertEqual(research_row["Titre du projet"], "Project X")
         self.assertEqual(research_row["Porteur du projet"], "Jane Doe")
         self.assertEqual(research_row["Date de début du projet"], "15/01/2026")
-        self.assertEqual(research_row["Date de fin du projet"], "")
+        self.assertEqual(research_row["Date de fin du projet"], "2027")
 
         self.assertEqual(care_row["Statut"], "Erreur")
         self.assertEqual(care_row["Motivation"], "Appui au soin")
