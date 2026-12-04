@@ -11,6 +11,18 @@ class ExportProjectDetailsSerializerTests(SimpleTestCase):
         self.assertEqual(serializer.is_valid(), expected, serializer.errors)
         return serializer
 
+    def test_texts_of_at_least_3_characters_are_accepted_and_trimmed(self):
+        for field in ("title", "project_leader"):
+            with self.subTest(field=field):
+                serializer = self.check_is_valid(True, **{field: "  ABC  "})
+                self.assertEqual(serializer.validated_data[field], "ABC")
+
+    def test_texts_shorter_than_3_characters_are_rejected(self):
+        for field in ("title", "project_leader"):
+            for value in ("AB", "  AB  ", "   ", ""):
+                with self.subTest(field=field, value=value):
+                    self.check_is_valid(False, **{field: value})
+
     def test_partial_dates_are_kept_as_entered(self):
         for value in ("2026", "2026-03", "2026-03-15"):
             with self.subTest(value=value):

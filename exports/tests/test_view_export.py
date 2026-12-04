@@ -187,22 +187,6 @@ class ExportViewSetTest(ExportsTestBase):
         self.check_create_export_with_purpose(status.HTTP_400_BAD_REQUEST, project_details=self.project_details_data)
 
     @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
-    def test_create_internal_research_export_with_blank_title_error(self):
-        self.check_create_export_with_purpose(
-            status.HTTP_400_BAD_REQUEST,
-            purpose=ExportPurpose.INTERNAL_RESEARCH.value,
-            project_details={**self.project_details_data, "title": "   "},
-        )
-
-    @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
-    def test_create_internal_research_export_with_blank_project_leader_error(self):
-        self.check_create_export_with_purpose(
-            status.HTTP_400_BAD_REQUEST,
-            purpose=ExportPurpose.INTERNAL_RESEARCH.value,
-            project_details={**self.project_details_data, "project_leader": "   "},
-        )
-
-    @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
     def test_create_internal_research_export_with_invalid_project_details_error(self):
         self.check_create_export_with_purpose(
             status.HTTP_400_BAD_REQUEST,
