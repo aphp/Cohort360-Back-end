@@ -25,6 +25,8 @@ class ExportViewSetTest(ExportsTestBase):
     view_set = ExportViewSet
     view_root = "exports:exports"
     model = Export
+    # Valid project: each test only changes the value it checks
+    project_details_data = {"title": "Project X", "project_leader": "Project leader", "start_date": "2026-03", "end_date": "2099-12-31"}
 
     def setUp(self):
         super().setUp()
@@ -143,20 +145,20 @@ class ExportViewSetTest(ExportsTestBase):
         self.check_create_export_with_purpose(
             status.HTTP_201_CREATED,
             purpose=ExportPurpose.INTERNAL_RESEARCH.value,
-            project_details={"title": "Project X", "project_leader": "Project leader", "end_date": "2099-12-31"},
+            project_details=self.project_details_data,
         )
         details = Export.objects.latest("created_at").project_details
         self.assertEqual(details.title, "Project X")
         self.assertEqual(details.project_leader, "Project leader")
-        self.assertEqual(details.end_date.isoformat(), "2099-12-31")
-        self.assertIsNone(details.start_date)
+        self.assertEqual(details.start_date, "2026-03")
+        self.assertEqual(details.end_date, "2099-12-31")
 
     @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
     def test_deleting_export_soft_deletes_its_project_details(self):
         self.check_create_export_with_purpose(
             status.HTTP_201_CREATED,
             purpose=ExportPurpose.INTERNAL_RESEARCH.value,
-            project_details={"title": "Project X", "project_leader": "Project leader"},
+            project_details=self.project_details_data,
         )
         Export.objects.latest("created_at").delete()
         self.assertEqual(ExportProjectDetails.objects.count(), 0)
@@ -176,20 +178,20 @@ class ExportViewSetTest(ExportsTestBase):
 
     @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
     def test_create_export_with_details_for_another_purpose_error(self):
-        details = {"title": "Project X", "project_leader": "Project leader"}
-        self.check_create_export_with_purpose(status.HTTP_400_BAD_REQUEST, purpose=ExportPurpose.ACTIVITY_MANAGEMENT.value, project_details=details)
+        self.check_create_export_with_purpose(
+            status.HTTP_400_BAD_REQUEST, purpose=ExportPurpose.ACTIVITY_MANAGEMENT.value, project_details=self.project_details_data
+        )
 
     @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
     def test_create_export_with_details_without_purpose_error(self):
-        details = {"title": "Project X", "project_leader": "Project leader"}
-        self.check_create_export_with_purpose(status.HTTP_400_BAD_REQUEST, project_details=details)
+        self.check_create_export_with_purpose(status.HTTP_400_BAD_REQUEST, project_details=self.project_details_data)
 
     @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
     def test_create_internal_research_export_with_blank_title_error(self):
         self.check_create_export_with_purpose(
             status.HTTP_400_BAD_REQUEST,
             purpose=ExportPurpose.INTERNAL_RESEARCH.value,
-            project_details={"title": "   ", "project_leader": "Project leader"},
+            project_details={**self.project_details_data, "title": "   "},
         )
 
     @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
@@ -197,28 +199,24 @@ class ExportViewSetTest(ExportsTestBase):
         self.check_create_export_with_purpose(
             status.HTTP_400_BAD_REQUEST,
             purpose=ExportPurpose.INTERNAL_RESEARCH.value,
-            project_details={"title": "Project X", "project_leader": "   "},
+            project_details={**self.project_details_data, "project_leader": "   "},
         )
 
     @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
-    def test_create_internal_research_export_with_end_date_before_start_date_error(self):
+    def test_create_internal_research_export_with_invalid_project_details_error(self):
         self.check_create_export_with_purpose(
             status.HTTP_400_BAD_REQUEST,
             purpose=ExportPurpose.INTERNAL_RESEARCH.value,
-            project_details={
-                "title": "Project X",
-                "project_leader": "Project leader",
-                "start_date": "2026-06-02",
-                "end_date": "2026-06-01",
-            },
+            project_details={**self.project_details_data, "end_date": "2025"},
         )
+        self.assertEqual(ExportProjectDetails.objects.count(), 0)
 
     @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
     def test_rejected_export_does_not_create_details(self):
         self.check_create_export_with_purpose(
             status.HTTP_400_BAD_REQUEST,
             purpose=ExportPurpose.CARE_SUPPORT.value,
-            project_details={"title": "Project X", "project_leader": "Project leader"},
+            project_details=self.project_details_data,
         )
         self.assertEqual(ExportProjectDetails.objects.count(), 0)
 
@@ -385,7 +383,7 @@ class ExportViewSetTest(ExportsTestBase):
 
     def test_prefill_purpose_with_project_details(self):
         export = self.create_export_on_cohort(purpose=ExportPurpose.INTERNAL_RESEARCH.value)
-        ExportProjectDetails.objects.create(export=export, title="Project X", project_leader="Project leader", start_date="2026-06-01")
+        ExportProjectDetails.objects.create(export=export, title="Project X", project_leader="Project leader", start_date="2026-06", end_date="2027")
         response = self.call_prefill_purpose_view(f"?cohort={self.cohort_result.uuid}")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(
@@ -395,8 +393,8 @@ class ExportViewSetTest(ExportsTestBase):
                 "project_details": {
                     "title": "Project X",
                     "project_leader": "Project leader",
-                    "start_date": "2026-06-01",
-                    "end_date": None,
+                    "start_date": "2026-06",
+                    "end_date": "2027",
                 },
             },
         )

@@ -12,8 +12,8 @@ class ExportProjectDetails(ExportsBaseModel):
         max_length=255,
         help_text="Free text name of the person leading the project. Not necessarily the user who runs the export (see Export.owner)",
     )
-    start_date = models.DateField(null=True, blank=True)
-    end_date = models.DateField(null=True, blank=True)
+    start_date = models.CharField(max_length=10, help_text="Partial ISO date: YYYY, YYYY-MM or YYYY-MM-DD")
+    end_date = models.CharField(max_length=10, help_text="Partial ISO date: YYYY, YYYY-MM or YYYY-MM-DD")
 
     class Meta:
         db_table = "export_project_details"

@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from rest_framework import serializers
 
 from cohort.models import CohortResult
@@ -53,14 +55,38 @@ class ExportTableSerializer(serializers.ModelSerializer):
         ]
 
 
+# Partial ISO date formats, by length of the value
+PARTIAL_DATE_FORMATS = {4: "%Y", 7: "%Y-%m", 10: "%Y-%m-%d"}
+
+
+class PartialDateField(serializers.CharField):
+    """
+    Date known to the year, month or day (YYYY, YYYY-MM or YYYY-MM-DD), stored as entered
+    """
+
+    def to_internal_value(self, data):
+        value = super().to_internal_value(data)
+        date_format = PARTIAL_DATE_FORMATS.get(len(value))
+        try:
+            datetime.strptime(value, date_format)
+        except (TypeError, ValueError):
+            raise serializers.ValidationError("Expected an existing date as YYYY, YYYY-MM or YYYY-MM-DD")
+        return value
+
+
 class ExportProjectDetailsSerializer(serializers.ModelSerializer):
+    start_date = PartialDateField()
+    end_date = PartialDateField()
+
     class Meta:
         model = ExportProjectDetails
         fields = ["title", "project_leader", "start_date", "end_date"]
 
     def validate(self, attrs):
-        start_date, end_date = attrs.get("start_date"), attrs.get("end_date")
-        if start_date and end_date and end_date < start_date:
+        # Compare at the precision of the less precise date: 2026-03 to 2026 is valid, 2026-03 to 2025 is not
+        start_date, end_date = attrs["start_date"], attrs["end_date"]
+        precision = min(len(start_date), len(end_date))
+        if end_date[:precision] < start_date[:precision]:
             raise serializers.ValidationError("The end date must not be earlier than the start date")
         return attrs
 
