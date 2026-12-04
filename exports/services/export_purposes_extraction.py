@@ -47,7 +47,6 @@ PURPOSE_LABELS = {
     ExportPurpose.CARE_SUPPORT.value: "Appui au soin",
     ExportPurpose.ACTIVITY_MANAGEMENT.value: "Pilotage de l'activité",
     ExportPurpose.INTERNAL_RESEARCH.value: "Recherche interne",
-    ExportPurpose.MULTICENTER_RESEARCH.value: "Recherche multicentrique",
 }
 
 # Datetimes are stored in UTC, but the file is read by users in France: dates and date bounds use the Paris time
