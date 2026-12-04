@@ -1,5 +1,7 @@
 from enum import Enum
 
+from django.db import models
+
 
 class DefaultExportTypes(Enum):
     PLAIN = "plain"
@@ -23,8 +25,7 @@ class StatType(str, Enum):
     SIZE_BYTES = "SizeBytes"
 
 
-class ExportPurpose(str, Enum):
-    CARE_SUPPORT = "care_support"
-    ACTIVITY_MANAGEMENT = "activity_management"
-    INTERNAL_RESEARCH = "internal_research"
-    MULTICENTER_RESEARCH = "multicenter_research"
+class ExportPurpose(models.TextChoices):
+    CARE_SUPPORT = "care_support", "Appui au soin"
+    ACTIVITY_MANAGEMENT = "activity_management", "Pilotage de l'activité"
+    INTERNAL_RESEARCH = "internal_research", "Recherche interne"

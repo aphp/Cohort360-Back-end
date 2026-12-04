@@ -177,7 +177,7 @@ class ExportViewSetTest(ExportsTestBase):
     @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
     def test_create_export_with_details_for_another_purpose_error(self):
         details = {"title": "Project X", "project_leader": "Project leader"}
-        self.check_create_export_with_purpose(status.HTTP_400_BAD_REQUEST, purpose=ExportPurpose.MULTICENTER_RESEARCH.value, project_details=details)
+        self.check_create_export_with_purpose(status.HTTP_400_BAD_REQUEST, purpose=ExportPurpose.ACTIVITY_MANAGEMENT.value, project_details=details)
 
     @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
     def test_create_export_with_details_without_purpose_error(self):
