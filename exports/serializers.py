@@ -4,7 +4,7 @@ from rest_framework import serializers
 
 from cohort.models import CohortResult
 from exports.apps import ExportsConfig
-from exports.enums import ExportPurpose
+from exports.enums import ExecutionCondition, ExportPurpose
 from exports.models import Datalab, InfrastructureProvider, ExportTable, ExportResultStat, Export, ExportProjectDetails
 
 
@@ -77,10 +77,11 @@ class PartialDateField(serializers.CharField):
 class ExportProjectDetailsSerializer(serializers.ModelSerializer):
     start_date = PartialDateField()
     end_date = PartialDateField()
+    execution_condition_details = serializers.CharField(max_length=255, required=False, allow_null=True)
 
     class Meta:
         model = ExportProjectDetails
-        fields = ["title", "project_leader", "start_date", "end_date", "description"]
+        fields = ["title", "project_leader", "start_date", "end_date", "description", "execution_condition", "execution_condition_details"]
 
     def validate(self, attrs):
         # Compare at the precision of the less precise date: 2026-03 to 2026 is valid, 2026-03 to 2025 is not
@@ -88,6 +89,13 @@ class ExportProjectDetailsSerializer(serializers.ModelSerializer):
         precision = min(len(start_date), len(end_date))
         if end_date[:precision] < start_date[:precision]:
             raise serializers.ValidationError("The end date must not be earlier than the start date")
+        # Details are required with the 'other' execution condition, and only allowed with it
+        is_other = attrs["execution_condition"] == ExecutionCondition.OTHER.value
+        has_details = attrs.get("execution_condition_details") is not None
+        if is_other and not has_details:
+            raise serializers.ValidationError("Execution condition details are required with the 'other' condition")
+        if has_details and not is_other:
+            raise serializers.ValidationError("Execution condition details are only allowed with the 'other' condition")
         return attrs
 
 

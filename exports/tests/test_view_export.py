@@ -12,7 +12,7 @@ from cohort.models import CohortResult, FhirFilter
 from exporters.apis.base import BaseAPI
 from exporters.apis.hadoop_api import HadoopAPI
 from exporters.enums import APIJobStatus, APIJobType
-from exports.enums import ExportPurpose
+from exports.enums import ExecutionCondition, ExportPurpose
 from exports.exceptions import BadRequestError, FilesNoLongerAvailable, HdfsServerUnreachable, StorageProviderException
 from exports.models import Export, Datalab, ExportProjectDetails, ExportTable
 from exports.serializers import ExportSerializer
@@ -32,6 +32,7 @@ class ExportViewSetTest(ExportsTestBase):
         "start_date": "2026-03",
         "end_date": "2099-12-31",
         "description": "Research description",
+        "execution_condition": ExecutionCondition.RESIDENT_THESIS.value,
     }
 
     def setUp(self):
@@ -380,6 +381,8 @@ class ExportViewSetTest(ExportsTestBase):
             start_date="2026-06",
             end_date="2027",
             description="Research description",
+            execution_condition=ExecutionCondition.OTHER.value,
+            execution_condition_details="Internship report",
         )
         response = self.call_prefill_purpose_view(f"?cohort={self.cohort_result.uuid}")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
@@ -393,6 +396,8 @@ class ExportViewSetTest(ExportsTestBase):
                     "start_date": "2026-06",
                     "end_date": "2027",
                     "description": "Research description",
+                    "execution_condition": ExecutionCondition.OTHER.value,
+                    "execution_condition_details": "Internship report",
                 },
             },
         )
