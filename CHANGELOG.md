@@ -2,6 +2,42 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.35.0] - 2026-12-07
+
+### 🚀 Features
+
+- *(accesses)* Lire les périmètres de données attribués par Port'Hab
+- *(accesses)* Porter les périmètres Port'Hab sur l'utilisateur authentifié
+- *(accesses)* Accorder la lecture des périmètres Port'Hab
+- *(cohort)* Droits sur une cohorte avec les périmètres Port'Hab
+- *(exports)* Téléchargement natif via un token de téléchargement signé (#3677)
+- *(exports)* Réutiliser le nom de fichier renvoyé par check_downloadable (#3677)
+- *(exports)* Téléchargement natif via un token de téléchargement si… (#656)
+- *(accesses)* Export des habilitations Manual des comptes créés/modifiés par un admin (#3757)
+- *(accesses)* Envoi de l'export des habilitations Manual par mail (#3757)
+- *(accesses)* Colonnes « Attribué par / Modifié par » au niveau de l'habilitation dans l'export (#3757)
+
+### 🐛 Bug Fixes
+
+- *(cohort)* Lire les périmètres Port'Hab dans les requêtes de cohorte
+- *(accesses)* Droits d'export Port'Hab et réponse Port'Hab illisible
+- *(accesses)* Un périmètre Port'Hab nominatif ne donne pas la lecture pseudonymisée
+- *(cohort)* Un périmètre Port'Hab nominatif ne donne pas la lecture pseudonymisée sur une cohorte
+- *(cohort)* Appliquer les droits d'export Port'Hab à tous les périmètres lus
+- *(exports)* Ignorer les faux positifs bandit B105 sur le token de téléchargement (#3677)
+- *(exports)* Corrige la comparaison du format dans ExportPermission
+- *(accesses)* Neutralise les formules dans les cellules de l'export des habilitations (#3757)
+- *(cohort)* Keep soft deleted snapshots and filters deleted when patching queries
+- *(auth)* Allow token refresh with an expired access token
+- *(auth)* Log the oidc server response when a token refresh fails
+- *(auth)* Return 400 when token refresh gets no auth method or refresh token
+- *(auth)* Log token refresh errors with their traceback
+- *(auth)* Keep secrets out of token refresh error reports
+
+### 🚜 Refactor
+
+- *(accesses)* Réduire la complexité de export_manual_accesses_by_admin (#3757)
+
 ## [3.34.0] - 2026-12-01
 
 ### 🚀 Features

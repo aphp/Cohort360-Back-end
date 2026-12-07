@@ -62,14 +62,18 @@ class LogoutView(viewsets.GenericViewSet):
 
 
 class TokenRefreshView(viewsets.GenericViewSet):
+    authentication_classes = []
+    permission_classes = []
     http_method_names = ["post"]
 
     def post(self, request, *args, **kwargs):
         try:
             auth_tokens = auth_service.refresh_token(request)
-            return JsonResponse(data=auth_tokens.__dict__, status=status.HTTP_200_OK)
         except (InvalidToken, ServerError) as e:
             return JsonResponse(data={"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        if auth_tokens is None:
+            return JsonResponse(data={"error": "Missing auth method or refresh token"}, status=status.HTTP_400_BAD_REQUEST)
+        return JsonResponse(data=auth_tokens.__dict__, status=status.HTTP_200_OK)
 
 
 class NotFoundView(viewsets.GenericViewSet):
