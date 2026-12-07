@@ -4,7 +4,13 @@ from exports.serializers import ExportProjectDetailsSerializer
 
 
 class ExportProjectDetailsSerializerTests(SimpleTestCase):
-    valid_data = {"title": "Project X", "project_leader": "Project leader", "start_date": "2026", "end_date": "2027"}
+    valid_data = {
+        "title": "Project X",
+        "project_leader": "Project leader",
+        "start_date": "2026",
+        "end_date": "2027",
+        "description": "Research description",
+    }
 
     def check_is_valid(self, expected: bool, **data):
         serializer = ExportProjectDetailsSerializer(data={**self.valid_data, **data})
@@ -48,6 +54,20 @@ class ExportProjectDetailsSerializerTests(SimpleTestCase):
                 serializer = ExportProjectDetailsSerializer(data={k: v for k, v in self.valid_data.items() if k != field})
                 self.assertFalse(serializer.is_valid())
                 self.assertIn(field, serializer.errors)
+
+    def test_description_is_trimmed(self):
+        serializer = self.check_is_valid(True, description="  Some research  ")
+        self.assertEqual(serializer.validated_data["description"], "Some research")
+
+    def test_empty_description_is_rejected(self):
+        for value in ("", "   "):
+            with self.subTest(value=value):
+                self.check_is_valid(False, description=value)
+
+    def test_missing_description_is_rejected(self):
+        serializer = ExportProjectDetailsSerializer(data={k: v for k, v in self.valid_data.items() if k != "description"})
+        self.assertFalse(serializer.is_valid())
+        self.assertIn("description", serializer.errors)
 
     def test_end_date_is_compared_at_the_less_precise_date(self):
         cases = [

@@ -80,7 +80,7 @@ class ExportProjectDetailsSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = ExportProjectDetails
-        fields = ["title", "project_leader", "start_date", "end_date"]
+        fields = ["title", "project_leader", "start_date", "end_date", "description"]
 
     def validate(self, attrs):
         # Compare at the precision of the less precise date: 2026-03 to 2026 is valid, 2026-03 to 2025 is not

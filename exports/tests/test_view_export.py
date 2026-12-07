@@ -26,7 +26,13 @@ class ExportViewSetTest(ExportsTestBase):
     view_root = "exports:exports"
     model = Export
     # Valid project: each test only changes the value it checks
-    project_details_data = {"title": "Project X", "project_leader": "Project leader", "start_date": "2026-03", "end_date": "2099-12-31"}
+    project_details_data = {
+        "title": "Project X",
+        "project_leader": "Project leader",
+        "start_date": "2026-03",
+        "end_date": "2099-12-31",
+        "description": "Research description",
+    }
 
     def setUp(self):
         super().setUp()
@@ -367,7 +373,14 @@ class ExportViewSetTest(ExportsTestBase):
 
     def test_prefill_purpose_with_project_details(self):
         export = self.create_export_on_cohort(purpose=ExportPurpose.INTERNAL_RESEARCH.value)
-        ExportProjectDetails.objects.create(export=export, title="Project X", project_leader="Project leader", start_date="2026-06", end_date="2027")
+        ExportProjectDetails.objects.create(
+            export=export,
+            title="Project X",
+            project_leader="Project leader",
+            start_date="2026-06",
+            end_date="2027",
+            description="Research description",
+        )
         response = self.call_prefill_purpose_view(f"?cohort={self.cohort_result.uuid}")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(
@@ -379,6 +392,7 @@ class ExportViewSetTest(ExportsTestBase):
                     "project_leader": "Project leader",
                     "start_date": "2026-06",
                     "end_date": "2027",
+                    "description": "Research description",
                 },
             },
         )
