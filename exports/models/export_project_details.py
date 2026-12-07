@@ -2,6 +2,7 @@ from django.core.validators import MinLengthValidator
 from django.db import models
 from django.db.models import CASCADE
 
+from exports.enums import ExecutionCondition
 from exports.models import ExportsBaseModel, Export
 
 
@@ -24,6 +25,10 @@ class ExportProjectDetails(ExportsBaseModel):
     start_date = models.CharField(max_length=10, help_text="Partial ISO date: YYYY, YYYY-MM or YYYY-MM-DD")
     end_date = models.CharField(max_length=10, help_text="Partial ISO date: YYYY, YYYY-MM or YYYY-MM-DD")
     description = models.TextField(help_text="Description of the research, required while the protocol cannot be uploaded")
+    execution_condition = models.CharField(choices=ExecutionCondition.choices, max_length=50)
+    execution_condition_details = models.CharField(
+        max_length=255, null=True, help_text="Free text details, given only with the 'other' execution condition"
+    )
 
     class Meta:
         db_table = "export_project_details"
