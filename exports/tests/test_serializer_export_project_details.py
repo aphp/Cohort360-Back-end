@@ -45,6 +45,11 @@ class ExportProjectDetailsSerializerTests(SimpleTestCase):
             with self.subTest(value=value):
                 self.check_is_valid(False, start_date=value)
 
+    def test_dates_with_spaces_or_non_ascii_digits_are_rejected(self):
+        for value in ("2026-12- 8", "2026- 3-08", "２０２６", "2026-0٣"):
+            with self.subTest(value=value):
+                self.check_is_valid(False, start_date=value)
+
     def test_nonexistent_dates_are_rejected(self):
         for value in ("2026-02-31", "2026-13"):
             with self.subTest(value=value):
@@ -95,12 +100,18 @@ class ExportProjectDetailsSerializerTests(SimpleTestCase):
 
     def test_execution_conditions_needing_details_without_details_are_rejected(self):
         for condition in EXECUTION_CONDITIONS_WITH_DETAILS:
-            for details in ({}, {"execution_condition_details": None}, {"execution_condition_details": "   "}):
+            for details in ({}, {"execution_condition_details": None}, {"execution_condition_details": ""}, {"execution_condition_details": "   "}):
                 with self.subTest(condition=condition, details=details):
                     self.check_is_valid(False, execution_condition=condition.value, **details)
 
     def test_execution_condition_details_are_rejected_with_other_conditions(self):
         self.check_is_valid(False, execution_condition_details="Internship report")
+
+    def test_empty_execution_condition_details_are_saved_as_none_with_other_conditions(self):
+        for value in ("", "   ", None):
+            with self.subTest(value=value):
+                serializer = self.check_is_valid(True, execution_condition_details=value)
+                self.assertIsNone(serializer.validated_data["execution_condition_details"])
 
     def test_end_date_is_compared_at_the_less_precise_date(self):
         cases = [

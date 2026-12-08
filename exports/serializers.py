@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 
 from rest_framework import serializers
@@ -57,6 +58,8 @@ class ExportTableSerializer(serializers.ModelSerializer):
 
 # Partial ISO date formats, by length of the value
 PARTIAL_DATE_FORMATS = {4: "%Y", 7: "%Y-%m", 10: "%Y-%m-%d"}
+# ASCII digits only: strptime alone would accept a space before a day or month ("2026-12- 8") and non ASCII digits
+PARTIAL_DATE_PATTERN = re.compile(r"\d{4}(-\d{2}){0,2}", re.ASCII)
 
 
 class PartialDateField(serializers.CharField):
@@ -66,10 +69,11 @@ class PartialDateField(serializers.CharField):
 
     def to_internal_value(self, data):
         value = super().to_internal_value(data)
-        date_format = PARTIAL_DATE_FORMATS.get(len(value))
         try:
-            datetime.strptime(value, date_format)
-        except (TypeError, ValueError):
+            if not PARTIAL_DATE_PATTERN.fullmatch(value):
+                raise ValueError
+            datetime.strptime(value, PARTIAL_DATE_FORMATS[len(value)])
+        except ValueError:
             raise serializers.ValidationError("Expected an existing date as YYYY, YYYY-MM or YYYY-MM-DD")
         return value
 
@@ -77,7 +81,7 @@ class PartialDateField(serializers.CharField):
 class ExportProjectDetailsSerializer(serializers.ModelSerializer):
     start_date = PartialDateField()
     end_date = PartialDateField()
-    execution_condition_details = serializers.CharField(max_length=255, required=False, allow_null=True)
+    execution_condition_details = serializers.CharField(max_length=255, required=False, allow_null=True, allow_blank=True)
 
     class Meta:
         model = ExportProjectDetails
@@ -91,12 +95,14 @@ class ExportProjectDetailsSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError("The end date must not be earlier than the start date")
         # Details are required with some execution conditions, and only allowed with them
         condition = attrs["execution_condition"]
+        # Empty details, as a form sends for an empty field, count as no details
+        details = attrs.get("execution_condition_details") or None
         needs_details = condition in EXECUTION_CONDITIONS_WITH_DETAILS
-        has_details = attrs.get("execution_condition_details") is not None
-        if needs_details and not has_details:
+        if needs_details and details is None:
             raise serializers.ValidationError(f"Execution condition details are required with the '{condition}' condition")
-        if has_details and not needs_details:
+        if details is not None and not needs_details:
             raise serializers.ValidationError(f"Execution condition details are not allowed with the '{condition}' condition")
+        attrs["execution_condition_details"] = details
         return attrs
 
 
