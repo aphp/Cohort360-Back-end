@@ -32,7 +32,6 @@ class ExportPurpose(models.TextChoices):
 
 
 class ExecutionCondition(models.TextChoices):
-    # Provisional values, still being validated by the RUPP: replace them with the validated list before release
     RESEARCH_PROJECT = "research_project", "Projet de recherche"
     CLINICAL_RESEARCH_SUPPORT = "clinical_research_support", "Appui à un projet de recherche clinique"
     SCIENCE_THESIS = "science_thesis", "Thèse de sciences"
@@ -41,3 +40,7 @@ class ExecutionCondition(models.TextChoices):
     MASTER_DISSERTATION = "master_dissertation", "Mémoire M2"
     MIDWIFE_DISSERTATION = "midwife_dissertation", "Mémoire sage-femme"
     OTHER = "other", "Autre"
+
+
+# Execution conditions that need free text details, and the only ones allowed to have them
+EXECUTION_CONDITIONS_WITH_DETAILS = (ExecutionCondition.CLINICAL_RESEARCH_SUPPORT, ExecutionCondition.OTHER)

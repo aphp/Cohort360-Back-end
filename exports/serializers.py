@@ -4,7 +4,7 @@ from rest_framework import serializers
 
 from cohort.models import CohortResult
 from exports.apps import ExportsConfig
-from exports.enums import ExecutionCondition, ExportPurpose
+from exports.enums import EXECUTION_CONDITIONS_WITH_DETAILS, ExportPurpose
 from exports.models import Datalab, InfrastructureProvider, ExportTable, ExportResultStat, Export, ExportProjectDetails
 
 
@@ -89,13 +89,14 @@ class ExportProjectDetailsSerializer(serializers.ModelSerializer):
         precision = min(len(start_date), len(end_date))
         if end_date[:precision] < start_date[:precision]:
             raise serializers.ValidationError("The end date must not be earlier than the start date")
-        # Details are required with the 'other' execution condition, and only allowed with it
-        is_other = attrs["execution_condition"] == ExecutionCondition.OTHER.value
+        # Details are required with some execution conditions, and only allowed with them
+        condition = attrs["execution_condition"]
+        needs_details = condition in EXECUTION_CONDITIONS_WITH_DETAILS
         has_details = attrs.get("execution_condition_details") is not None
-        if is_other and not has_details:
-            raise serializers.ValidationError("Execution condition details are required with the 'other' condition")
-        if has_details and not is_other:
-            raise serializers.ValidationError("Execution condition details are only allowed with the 'other' condition")
+        if needs_details and not has_details:
+            raise serializers.ValidationError(f"Execution condition details are required with the '{condition}' condition")
+        if has_details and not needs_details:
+            raise serializers.ValidationError(f"Execution condition details are not allowed with the '{condition}' condition")
         return attrs
 
 

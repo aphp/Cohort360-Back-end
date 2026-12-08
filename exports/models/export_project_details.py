@@ -27,7 +27,7 @@ class ExportProjectDetails(ExportsBaseModel):
     description = models.TextField(help_text="Description of the research, required while the protocol cannot be uploaded")
     execution_condition = models.CharField(choices=ExecutionCondition.choices, max_length=50)
     execution_condition_details = models.CharField(
-        max_length=255, null=True, help_text="Free text details, given only with the 'other' execution condition"
+        max_length=255, null=True, help_text="Free text details, given only with the 'clinical_research_support' and 'other' execution conditions"
     )
 
     class Meta:
