@@ -2,7 +2,7 @@ from unittest import mock
 from unittest.mock import MagicMock
 
 from django.test.testcases import TestCase
-from jwt import InvalidTokenError
+from jwt import ExpiredSignatureError, InvalidTokenError
 
 from rest_framework import status
 from rest_framework.test import APITestCase, APIRequestFactory, force_authenticate
@@ -323,7 +323,19 @@ class TestAuthenticateRequest(AuthBaseTests):
         mock_authenticator.authenticate.side_effect = InvalidTokenError("Invalid token")
         mock_get_authenticator.return_value = mock_authenticator
 
-        result = self.auth_service.authenticate_request(self.token, self.auth_method, self.headers)
+        with self.assertLogs("admin_cohort.services.auth", level="ERROR"):
+            result = self.auth_service.authenticate_request(self.token, self.auth_method, self.headers)
+
+        self.assertIsNone(result)
+
+    @mock.patch("admin_cohort.services.auth.AuthService._get_authenticator")
+    def test_authenticate_request_expired_token_not_logged_as_error(self, mock_get_authenticator):
+        mock_authenticator = MagicMock()
+        mock_authenticator.authenticate.side_effect = ExpiredSignatureError("Signature has expired")
+        mock_get_authenticator.return_value = mock_authenticator
+
+        with self.assertNoLogs("admin_cohort.services.auth", level="WARNING"):
+            result = self.auth_service.authenticate_request(self.token, self.auth_method, self.headers)
 
         self.assertIsNone(result)
 
