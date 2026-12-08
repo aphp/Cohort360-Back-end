@@ -1,6 +1,6 @@
 from django.test import SimpleTestCase
 
-from exports.enums import ExecutionCondition
+from exports.enums import EXECUTION_CONDITIONS_WITH_DETAILS, ExecutionCondition
 from exports.serializers import ExportProjectDetailsSerializer
 
 
@@ -73,7 +73,7 @@ class ExportProjectDetailsSerializerTests(SimpleTestCase):
 
     def test_execution_conditions_of_the_list_are_accepted(self):
         for condition in ExecutionCondition:
-            if condition != ExecutionCondition.OTHER:
+            if condition not in EXECUTION_CONDITIONS_WITH_DETAILS:
                 with self.subTest(condition=condition):
                     self.check_is_valid(True, execution_condition=condition.value)
 
@@ -87,18 +87,19 @@ class ExportProjectDetailsSerializerTests(SimpleTestCase):
         self.assertFalse(serializer.is_valid())
         self.assertIn("execution_condition", serializer.errors)
 
-    def test_other_execution_condition_with_details_is_accepted_and_trimmed(self):
-        serializer = self.check_is_valid(
-            True, execution_condition=ExecutionCondition.OTHER.value, execution_condition_details="  Internship report  "
-        )
-        self.assertEqual(serializer.validated_data["execution_condition_details"], "Internship report")
+    def test_execution_conditions_with_details_are_accepted_and_trimmed(self):
+        for condition in EXECUTION_CONDITIONS_WITH_DETAILS:
+            with self.subTest(condition=condition):
+                serializer = self.check_is_valid(True, execution_condition=condition.value, execution_condition_details="  Internship report  ")
+                self.assertEqual(serializer.validated_data["execution_condition_details"], "Internship report")
 
-    def test_other_execution_condition_without_details_is_rejected(self):
-        for details in ({}, {"execution_condition_details": None}, {"execution_condition_details": "   "}):
-            with self.subTest(details=details):
-                self.check_is_valid(False, execution_condition=ExecutionCondition.OTHER.value, **details)
+    def test_execution_conditions_needing_details_without_details_are_rejected(self):
+        for condition in EXECUTION_CONDITIONS_WITH_DETAILS:
+            for details in ({}, {"execution_condition_details": None}, {"execution_condition_details": "   "}):
+                with self.subTest(condition=condition, details=details):
+                    self.check_is_valid(False, execution_condition=condition.value, **details)
 
-    def test_execution_condition_details_are_rejected_without_other(self):
+    def test_execution_condition_details_are_rejected_with_other_conditions(self):
         self.check_is_valid(False, execution_condition_details="Internship report")
 
     def test_end_date_is_compared_at_the_less_precise_date(self):

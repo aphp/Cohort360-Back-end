@@ -69,6 +69,6 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='exportprojectdetails',
             name='execution_condition_details',
-            field=models.CharField(help_text="Free text details, given only with the 'other' execution condition", max_length=255, null=True),
+            field=models.CharField(help_text="Free text details, given only with the 'clinical_research_support' and 'other' execution conditions", max_length=255, null=True),
         ),
     ]
