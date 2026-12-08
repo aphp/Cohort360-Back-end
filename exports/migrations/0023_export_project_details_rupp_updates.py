@@ -20,6 +20,25 @@ def complete_partial_dates(apps, schema_editor):
     schema_editor.execute("SET CONSTRAINTS ALL DEFERRED")
 
 
+def fill_missing_dates(apps, schema_editor):
+    # Dates were optional before: missing ones become empty strings so that the columns can be made required.
+    # The base manager also covers the soft deleted rows, which the required columns apply to as well.
+    ExportProjectDetails = apps.get_model("exports", "ExportProjectDetails")
+    schema_editor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+    for field in ("start_date", "end_date"):
+        ExportProjectDetails._base_manager.filter(**{f"{field}__isnull": True}).update(**{field: ""})
+    schema_editor.execute("SET CONSTRAINTS ALL DEFERRED")
+
+
+def clear_empty_dates(apps, schema_editor):
+    # Rollback only: the former date columns cannot hold empty strings, they get back to null
+    ExportProjectDetails = apps.get_model("exports", "ExportProjectDetails")
+    schema_editor.execute("SET CONSTRAINTS ALL IMMEDIATE")
+    for field in ("start_date", "end_date"):
+        ExportProjectDetails._base_manager.filter(**{field: ""}).update(**{field: None})
+    schema_editor.execute("SET CONSTRAINTS ALL DEFERRED")
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -42,6 +61,18 @@ class Migration(migrations.Migration):
             name='project_leader',
             field=models.CharField(help_text='Free text name of the person leading the project. Not necessarily the user who runs the export (see Export.owner)', max_length=255, validators=[django.core.validators.MinLengthValidator(3)]),
         ),
+        # The date columns become text columns, still optional until the missing dates are filled
+        migrations.AlterField(
+            model_name='exportprojectdetails',
+            name='start_date',
+            field=models.CharField(help_text='Partial ISO date: YYYY, YYYY-MM or YYYY-MM-DD', max_length=10, null=True),
+        ),
+        migrations.AlterField(
+            model_name='exportprojectdetails',
+            name='end_date',
+            field=models.CharField(help_text='Partial ISO date: YYYY, YYYY-MM or YYYY-MM-DD', max_length=10, null=True),
+        ),
+        migrations.RunPython(fill_missing_dates, reverse_code=clear_empty_dates),
         migrations.AlterField(
             model_name='exportprojectdetails',
             name='start_date',
