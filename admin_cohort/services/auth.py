@@ -15,7 +15,7 @@ from django.conf import settings
 from django.contrib.auth import authenticate
 from django.utils import timezone
 from django.utils.module_loading import import_string
-from jwt import InvalidTokenError
+from jwt import ExpiredSignatureError, InvalidTokenError
 from jwt.algorithms import RSAAlgorithm
 from jwt.types import Options
 from requests import RequestException
@@ -400,6 +400,10 @@ class AuthService:
             for post_auth_hook in self.post_auth_hooks:
                 user = post_auth_hook(user, headers)
             return user, token
+        except ExpiredSignatureError as e:
+            # expected: clients refresh their token on the resulting 401, not worth an ERROR log (and a mail to admins)
+            logger.info(f"Error authenticating request: {e}")
+            return None
         except (InvalidTokenError, ValueError, User.DoesNotExist) as e:
             logger.error(f"Error authenticating request: {e}")
             return None
