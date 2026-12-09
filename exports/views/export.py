@@ -150,7 +150,8 @@ class ExportViewSet(RequestLogMixin, ExportsBaseViewSet):
         try:
             export_service.validate_export_data(data=request.data, owner=request.user)
         except ValidationError as ve:
-            logger.error(f"Export creation: Bad request - {ve}")
+            # client input error (400): not worth an ERROR log (and a mail to admins)
+            logger.warning(f"Export creation: Bad request - {ve}")
             return Response(data=ve.detail, status=status.HTTP_400_BAD_REQUEST)
         tables = request.data.pop("export_tables", [])
         response = super().create(request, *args, **kwargs)
