@@ -68,5 +68,18 @@ class TestCSVExporter(ExportersTestBase):
             motivation="motivation",
             export_tables=[{"table_name": "table1"}, {"table_name": "Patient"}],
         )
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "No source cohort provided"):
+            self.exporter.validate(export_data=export_data, owner=self.csv_exporter_user)
+
+    def test_error_validate_export_with_different_source_cohorts(self):
+        export_data = dict(
+            output_format=ExportTypes.CSV.value,
+            nominative=True,
+            motivation="motivation",
+            export_tables=[
+                {"table_name": "table1", "cohort_result_source": self.cohort.pk},
+                {"table_name": "Patient", "cohort_result_source": self.cohort2.pk},
+            ],
+        )
+        with self.assertRaisesRegex(ValueError, "All export tables must have the same source cohort"):
             self.exporter.validate(export_data=export_data, owner=self.csv_exporter_user)
