@@ -55,6 +55,9 @@ SESSION_COOKIE_SECURE = not DEBUG
 ADMINS = [a.split(",") for a in env("ADMINS", default="").split(";")]
 
 NOTIFY_ADMINS = env.bool("NOTIFY_ADMINS", default=False)
+# deployment environment (DEV, QUALIF, PREPROD, PROD...): identifies it in the subject of error emails sent to ADMINS
+ENVIRONMENT = env.str("ENVIRONMENT", default="local")
+EMAIL_SUBJECT_PREFIX = f"[{ENVIRONMENT}] "
 
 # logging
 logging.captureWarnings(True)
