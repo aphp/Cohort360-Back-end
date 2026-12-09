@@ -124,12 +124,15 @@ class ExportViewSetTest(ExportsTestBase):
     @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
     def test_create_export_error(self):
         create_url = reverse(viewname=self.viewname_list)
-        self.check_test_create_view(
-            request_user=self.exporter_user,
-            create_url=create_url,
-            request_data=self.export_data_error,
-            expected_resp_status=status.HTTP_400_BAD_REQUEST,
-        )
+        with self.assertLogs("exports.views.export", level="WARNING") as logs:
+            self.check_test_create_view(
+                request_user=self.exporter_user,
+                create_url=create_url,
+                request_data=self.export_data_error,
+                expected_resp_status=status.HTTP_400_BAD_REQUEST,
+            )
+        # a bad request is a client error: it must not reach mail_admins (ERROR level)
+        self.assertEqual({r.levelname for r in logs.records}, {"WARNING"})
 
     def check_create_export_with_purpose(self, expected_resp_status, **purpose_data):
         self.check_test_create_view(
