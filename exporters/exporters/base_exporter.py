@@ -87,6 +87,8 @@ class BaseExporter:
         except RequestException as e:
             self.mark_export_as_failed(export=export, reason=f"Could not finalize export: {e}")
             return
+        export.files_generated_at = timezone.now()
+        export.save()
         self.confirm_export_succeeded(export=export)
 
     def finalize_export(self, export: Export) -> None:

@@ -228,6 +228,7 @@ class ExportsListSerializer(serializers.ModelSerializer):
             "patients_count",
             "created_at",
             "modified_at",
+            "files_generated_at",
             "request_job_status",
             "target_datalab",
             "target_name",

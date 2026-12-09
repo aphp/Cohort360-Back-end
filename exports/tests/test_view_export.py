@@ -3,6 +3,7 @@ from unittest import mock
 from django.http import StreamingHttpResponse
 from django.test.utils import override_settings
 from django.urls import reverse
+from django.utils import timezone
 from requests.exceptions import RequestException
 from rest_framework import status
 
@@ -218,6 +219,9 @@ class ExportViewSetTest(ExportsTestBase):
     @mock.patch.object(ExportViewSet, "get_object")
     def test_successfully_retry_export(self, mock_get_object, mock_task):
         mock_task.return_value = None
+        self.failed_export.clean_datetime = timezone.now()
+        self.failed_export.is_user_notified = True
+        self.failed_export.save()
         mock_get_object.return_value = self.failed_export
         request = self.make_request(url=self.retry_url, http_verb="post", request_user=self.admin_user)
         self.retry_view.kwargs = {"uuid": self.failed_export.pk}
@@ -227,6 +231,9 @@ class ExportViewSetTest(ExportsTestBase):
         self.failed_export.refresh_from_db()
         self.assertEqual(self.failed_export.request_job_status, JobStatus.new)
         self.assertTrue(self.failed_export.retried)
+        # ref #3896: the regenerated files must be cleaned again once expired
+        self.assertIsNone(self.failed_export.clean_datetime)
+        self.assertFalse(self.failed_export.is_user_notified)
 
     @mock.patch("exports.services.export.launch_export_task.delay")
     @mock.patch.object(ExportViewSet, "get_object")

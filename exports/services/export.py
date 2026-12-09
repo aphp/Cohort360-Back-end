@@ -188,6 +188,8 @@ class ExportService:
         export.retried = True
         export.request_job_fail_msg = ""
         export.request_job_duration = ""
+        export.clean_datetime = None
+        export.is_user_notified = False
         export.save()
         launch_export_task.delay(export.pk)
 

@@ -1,5 +1,6 @@
 from unittest import mock
 
+from django.utils import timezone
 from requests import RequestException
 
 from exporters.exporters.base_exporter import BaseExporter
@@ -103,6 +104,23 @@ class TestBaseExporter(ExportersTestBase):
         mock_finalize.assert_called_once_with(export=export)
         mock_failed.assert_called_once()
         mock_succeeded.assert_not_called()
+        export.refresh_from_db()
+        self.assertIsNone(export.files_generated_at)
+
+    @mock.patch.object(BaseExporter, "confirm_export_succeeded")
+    @mock.patch.object(BaseExporter, "finalize_export")
+    @mock.patch.object(BaseExporter, "wait_for_export_job")
+    @mock.patch.object(BaseExporter, "send_export", return_value="job-id")
+    def test_handle_export_records_files_generation_date(self, mock_send, mock_wait, mock_finalize, mock_succeeded):
+        # ref #3896: the download window starts when the files are produced, a retry included
+        export = self._build_datalab_export(patient_table_name="Patient")
+        before = timezone.now()
+
+        self.exporter.handle_export(export=export, params={})
+
+        export.refresh_from_db()
+        self.assertIsNotNone(export.files_generated_at)
+        self.assertGreaterEqual(export.files_generated_at, before)
 
     def test_send_export_filters_patient_identifier_without_listing_it(self):
         # Ref #3397: le dataexporter sort la sous-table avec Patient. La lister la ferait entrer dans

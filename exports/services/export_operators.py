@@ -4,6 +4,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
+from django.db.models.functions import Coalesce
 from django.http import StreamingHttpResponse
 from django.utils import timezone
 from django.utils.module_loading import import_string
@@ -142,11 +143,11 @@ class ExportCleaner:
 
     def delete_exported_files(self):
         d = timezone.now() - timedelta(days=settings.DAYS_TO_KEEP_EXPORTED_FILES)
-        exports = Export.objects.filter(
+        exports = Export.objects.annotate(files_date_db=Coalesce("files_generated_at", "created_at")).filter(
             request_job_status=JobStatus.finished,
             output_format__in=self.target_types,
             is_user_notified=True,
-            created_at__lte=d,
+            files_date_db__lte=d,
             clean_datetime__isnull=True,
         )
         for export in exports:
