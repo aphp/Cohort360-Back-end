@@ -1,6 +1,7 @@
 from django.test import SimpleTestCase
 
 from exports.enums import EXECUTION_CONDITIONS_WITH_DETAILS, ExecutionCondition
+from exports.models import ExportProjectDetails
 from exports.serializers import ExportProjectDetailsSerializer
 
 
@@ -126,3 +127,13 @@ class ExportProjectDetailsSerializerTests(SimpleTestCase):
         for start_date, end_date, expected in cases:
             with self.subTest(start_date=start_date, end_date=end_date):
                 self.check_is_valid(expected, start_date=start_date, end_date=end_date)
+
+
+class ExportProjectDetailsSerializerOutputTests(SimpleTestCase):
+    def test_details_without_description_and_execution_condition_are_returned_empty(self):
+        # ref #3870: details saved before the description and execution condition existed (filled with empty values by migration 0023)
+        details = ExportProjectDetails(title="Project X", project_leader="Project leader", start_date="2026-06-15", end_date="2027-06-15")
+        data = ExportProjectDetailsSerializer(details).data
+        self.assertEqual(data["description"], "")
+        self.assertEqual(data["execution_condition"], "")
+        self.assertIsNone(data["execution_condition_details"])
