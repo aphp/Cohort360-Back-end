@@ -29,6 +29,9 @@ COLUMNS = [
     "Date de début du projet",
     "Date de fin du projet",
     "Condition d'exécution",
+    # Columns added after #3645 go last, so that the order it set is kept
+    "Précision de la condition d'exécution",
+    "Description de la recherche",
 ]
 
 # Same labels as the transfer requests list of the Admin Portal
@@ -118,8 +121,11 @@ class ExportPurposesExtractionService:
             "",
             self.format_partial_date(details.start_date) if details else "",
             self.format_partial_date(details.end_date) if details else "",
-            # Execution condition: not collected yet
-            "",
+            # Label shown to the user, not the stored code. Empty on details saved before the condition was collected
+            details.get_execution_condition_display() if details else "",
+            # Only given with the conditions that need details, none otherwise
+            (details.execution_condition_details or "") if details else "",
+            details.description if details else "",
         ]
 
     def build_rows(self, exports: QuerySet) -> Iterator[List[str]]:
