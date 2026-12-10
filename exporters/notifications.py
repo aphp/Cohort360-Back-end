@@ -63,8 +63,12 @@ def export_failed_notif_for_owner(**kwargs):
 
 def export_failed_notif_for_admins(**kwargs):
     context = {**BASE_CONTEXT, **kwargs, "recipient_name": "Admin"}
+    # same environment prefix as Django's error emails to ADMINS, to tell at a glance whether it is urgent
+    subject = f"{settings.EMAIL_SUBJECT_PREFIX}Demande d'export échouée"
+    if kwargs.get("cohort_id"):
+        subject = f"{subject} - Cohorte {kwargs['cohort_id']}"
     return {
-        "subject": "Demande d'export échouée",
+        "subject": subject,
         "to": [a[1] for a in settings.ADMINS],
         "html_template": "export_failed_admins.html",
         "txt_template": "export_failed_admins.txt",
