@@ -1,30 +1,113 @@
 import json
 import logging
+import operator
 import tempfile
 import traceback
+from collections import Counter
 from dataclasses import dataclass
 from functools import reduce
 from pathlib import Path
-from typing import List, Tuple, TypeVar, Callable, Any, Optional, Dict, Union
+from typing import List, Tuple, TypeVar, Callable, Any, Optional, Dict, Union, Iterable, Iterator
 
+from django.db import transaction
 from django.db.backends.base.base import BaseDatabaseWrapper
+from django.db.models import Max
+from django.utils import timezone
 
+from admin_cohort.tools.cache import invalidate_cache
 from cohort.models import CohortResult, RequestQuerySnapshot, FhirFilter
+from cohort.models.fhir_filter import FilterFhirPatch
+from cohort.models.request_query_snapshot import RequestQuerySnapshotPatch
 
 logger = logging.getLogger(__name__)
 
 RESOURCE_DEFAULT = "_"
 MATCH_ALL_VALUES = "__MATCH_ALL_VALUES__"
+BATCH_SIZE = 500
 
 
 @dataclass
 class _FilterQuerySnapshot:
     filter_uuid: Any
     serialized_query: str
+    instance: Any = None
 
     @property
     def uuid(self):
         return self.filter_uuid
+
+
+def query_content_changed(old: str, new: str) -> bool:
+    """A new version number alone is not worth a backup"""
+    old_query, new_query = json.loads(old), json.loads(new)
+    old_query.pop("version", None)
+    new_query.pop("version", None)
+    return old_query != new_query
+
+
+def bulk_save(
+    rows: List[Any],
+    content_field: str,
+    other_fields: List[str],
+    content_changed: Callable[[str, str], bool],
+    patch_model: Any,
+    parent_field: str,
+):
+    """
+    Writes the rows in one go, after backing up in `patch_model` the content of those whose content changes.
+    Only the given fields are written, so that other changes made since the rows were loaded are kept.
+    """
+    model = type(rows[0])
+    with transaction.atomic():
+        current = dict(model.all_objects.select_for_update().filter(pk__in=[r.pk for r in rows]).values_list("pk", content_field))
+        backups = {r.pk: current[r.pk] for r in rows if r.pk in current and content_changed(current[r.pk], getattr(r, content_field))}
+        parent_id = f"{parent_field}_id"
+        last_versions = dict(
+            patch_model.objects.filter(**{f"{parent_id}__in": list(backups)}).values_list(parent_id).annotate(Max("patch_version")).order_by()
+        )
+        patch_model.objects.bulk_create(
+            [
+                patch_model(**{parent_id: pk, content_field: content, "uuid": str(pk), "patch_version": last_versions.get(pk, 0) + 1})
+                for pk, content in backups.items()
+            ]
+        )
+        now = timezone.now()
+        for row in rows:
+            row.modified_at = now
+        model.all_objects.bulk_update(rows, [content_field, *other_fields, "modified_at"])
+
+
+class _Batch:
+    """Rows waiting to be written together"""
+
+    def __init__(self, model: Any, **save_options):
+        self.model = model
+        self.save_options = save_options
+        self.rows: List[Any] = []
+
+    def add(self, row: Any):
+        self.rows.append(row)
+        if len(self.rows) >= BATCH_SIZE:
+            self.flush()
+
+    def flush(self):
+        if self.rows:
+            bulk_save(self.rows, **self.save_options)
+            self.rows = []
+
+    def invalidate_caches(self):
+        # bulk_update() does not go through save(), which would scan the whole cache for every row
+        related_models = {f.related_model.__name__ for f in self.model._meta.fields if f.is_relation}
+        for model_name in {self.model.__name__, *related_models}:
+            invalidate_cache(model_name=model_name)
+
+
+def read_with_progress(queryset: Any, label: str) -> Iterator[Any]:
+    total = queryset.count()
+    for index, row in enumerate(queryset.iterator(chunk_size=BATCH_SIZE), 1):
+        yield row
+        if index % BATCH_SIZE == 0 or index == total:
+            logger.info("%s: %d/%d", label, index, total)
 
 
 def find_mapped_code(
@@ -200,6 +283,9 @@ class QueryRequestUpdater:
             return has_changed
         return False
 
+    def is_from_previous_version(self, query_version) -> bool:
+        return self.previous_version_name is None or query_version in self.previous_version_name
+
     def process_query(self, query, debug_path: Optional[Path] = None, query_id: Any = None) -> Tuple[bool, bool]:
         """
         By default has_changed will be True even if there is no modification since we need to upgrade the version number
@@ -208,13 +294,9 @@ class QueryRequestUpdater:
         if not query:
             return False, False
 
-        # skip queries already updated
+        # skip queries already updated or not from the previous version
         query_version = query.get("version", None)
-        if query_version == self.version_name:
-            logger.info("Skipping already updated query")
-            return False, False
-        elif self.previous_version_name is not None and query_version not in self.previous_version_name:
-            logger.info(f"Won't upgrade a query which is not from previous version (expected: {self.previous_version_name}, actual {query_version})")
+        if query_version == self.version_name or not self.is_from_previous_version(query_version):
             return False, False
         _type = query.get("_type", None)
         was_upgraded = False
@@ -239,7 +321,7 @@ class QueryRequestUpdater:
         # if the process failed then we don't want to save the changes
         return query.get("version", None) == self.version_name, was_upgraded
 
-    def do_update_old_query_snapshots(self, queries: List[Any], save_query: Callable[[Any], None], dry_run, debug) -> List[Any]:
+    def do_update_old_query_snapshots(self, queries: Iterable[Any], save_query: Callable[[Any], None], dry_run, debug) -> List[Any]:
         """
         Returns: the queries whose content was actually modified (not only their version number)
         """
@@ -250,6 +332,8 @@ class QueryRequestUpdater:
         upgraded_queries = []
         debug_path: Optional[Path] = None
         versions_recap = {}
+        already_updated = 0
+        other_versions: Counter = Counter()
         if debug:
             debug_path = Path(tempfile.mkdtemp(prefix=f"update_{self.version_name}_"))
         for rqs in queries:
@@ -261,6 +345,10 @@ class QueryRequestUpdater:
                 error_loading += 1
                 logger.error("Could not load query %s\n%s", query_id, traceback.format_exc())  # NOSONAR
                 continue
+            if query_version == self.version_name:
+                already_updated += 1
+            elif not self.is_from_previous_version(query_version):
+                other_versions[query_version] += 1
             has_changed, was_upgraded = self.process_query(query, debug_path, query_id)
             updated_query = json.dumps(query)
             new_query_version = self.version_name if has_changed else query_version
@@ -278,6 +366,9 @@ class QueryRequestUpdater:
                     save_query(rqs)
         logger.info(f"Processed {processed} queries ({upgraded} upgraded)")
         logger.info(f"Versions recap : {versions_recap}")
+        logger.info(f"Skipped, already updated: {already_updated}")
+        if other_versions:
+            logger.info(f"Skipped, not from previous version (expected: {self.previous_version_name}): {dict(other_versions)}")
         if error_loading:
             logger.warning(f"{error_loading} failed to load")
         if debug:
@@ -293,10 +384,21 @@ class QueryRequestUpdater:
         RequestQuerySnapshot.objects includes soft deleted snapshots: they are migrated but counted apart.
         """
         logger.info(f"Will update requests to version {self.version_name}. Dry run : {dry_run}")
-        all_rqs: List[RequestQuerySnapshot] = RequestQuerySnapshot.objects.all()
-        upgraded_rqs = self.do_update_old_query_snapshots(
-            all_rqs, lambda r: r.save(keep_deleted=True, update_fields=["serialized_query", "modified_at"]), dry_run, debug
+        batch = _Batch(
+            RequestQuerySnapshot,
+            content_field="serialized_query",
+            other_fields=[],
+            content_changed=query_content_changed,
+            patch_model=RequestQuerySnapshotPatch,
+            parent_field="snapshot",
         )
+        try:
+            all_rqs = read_with_progress(RequestQuerySnapshot.objects.all(), "Snapshots")
+            upgraded_rqs = self.do_update_old_query_snapshots(all_rqs, batch.add, dry_run, debug)
+            batch.flush()
+        finally:
+            if not dry_run:
+                batch.invalidate_caches()
         active_rqs = [rqs for rqs in upgraded_rqs if rqs.deleted is None]
         recap = {
             "snapshots": len(upgraded_rqs),
@@ -324,29 +426,38 @@ class QueryRequestUpdater:
         rows.append(separator)
         logger.info("Upgraded recap :\n" + "\n".join(rows))
 
-    def save_filter(self, f: _FilterQuerySnapshot, filters: List[FhirFilter]):
-        for resource_filter in filters:
-            if resource_filter.uuid == f.filter_uuid:
-                query = json.loads(f.serialized_query)
-                resource_filter.query_version = query.get("version", self.version_name)
-                resource_filter.filter = query["fhirFilter"]
-                resource_filter.save(keep_deleted=True, update_fields=["filter", "query_version", "modified_at"])
-                return
-
     def update_old_filters(self, dry_run: bool = True, debug: bool = False) -> List[_FilterQuerySnapshot]:
         logger.info(f"Will update filters to version {self.version_name}. Dry run : {dry_run}")
-        all_filters: List[FhirFilter] = FhirFilter.objects.all()
-        return self.do_update_old_query_snapshots(
-            [
-                _FilterQuerySnapshot(
-                    filter_uuid=f.uuid,
-                    serialized_query=json.dumps(
-                        {"version": f.query_version, "_type": "resource", "resourceType": f.fhir_resource, "fhirFilter": f.filter}
-                    ),
-                )
-                for f in all_filters
-            ],
-            lambda r: self.save_filter(r, all_filters),
-            dry_run,
-            debug,
+        batch = _Batch(
+            FhirFilter,
+            content_field="filter",
+            other_fields=["query_version"],
+            content_changed=operator.ne,
+            patch_model=FilterFhirPatch,
+            parent_field="filter_fhir",
         )
+
+        def add_to_batch(f: _FilterQuerySnapshot):
+            query = json.loads(f.serialized_query)
+            f.instance.query_version = query.get("version", self.version_name)
+            # trimmed as FhirFilter.save() does, which bulk_update() does not call
+            f.instance.filter = query["fhirFilter"].strip("&=")
+            batch.add(f.instance)
+
+        queries = (
+            _FilterQuerySnapshot(
+                filter_uuid=f.uuid,
+                serialized_query=json.dumps(
+                    {"version": f.query_version, "_type": "resource", "resourceType": f.fhir_resource, "fhirFilter": f.filter}
+                ),
+                instance=f,
+            )
+            for f in read_with_progress(FhirFilter.objects.all(), "Filters")
+        )
+        try:
+            upgraded = self.do_update_old_query_snapshots(queries, add_to_batch, dry_run, debug)
+            batch.flush()
+        finally:
+            if not dry_run:
+                batch.invalidate_caches()
+        return upgraded

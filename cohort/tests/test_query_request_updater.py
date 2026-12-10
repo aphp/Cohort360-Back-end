@@ -6,10 +6,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.core import mail
+from django.core.management import CommandError, call_command
+from django.db import connection
 from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
 from django.utils.log import AdminEmailHandler
 
 from admin_cohort.tests.tests_tools import BaseTests, new_random_user
+from cohort.models import cohort_basemodel
 from cohort.models import FhirFilter, Folder, Request as RequestModel, RequestQuerySnapshot
 from cohort.scripts import query_request_updater as query_request_updater_module
 from cohort.scripts.patch_requests_v145 import return_filter_if_not_exist
@@ -73,7 +77,7 @@ class TestQueryRequestUpdater(BaseTests):
         self.assertEqual("SomeFilter=SomeValue=WithEquals", updated_filter)
         self.assertFalse(changed)
 
-    def test_skipped_query_log_shows_its_version(self):
+    def test_skipped_queries_are_counted_instead_of_logged_one_by_one(self):
         updater = QueryRequestUpdater(
             version_name="3",
             previous_version_name=["2"],
@@ -83,11 +87,15 @@ class TestQueryRequestUpdater(BaseTests):
             static_required_filters={},
             resource_name_mapping={},
         )
+        queries = [Request(json.dumps({"version": version, "_type": "request"})) for version in ["1", "1", "3", "0"]]
 
         with self.assertLogs("cohort.scripts.query_request_updater", level="INFO") as logs:
-            updater.process_query({"version": "1", "_type": "request"})
+            updater.do_update_old_query_snapshots(queries, lambda r: None, dry_run=True, debug=False)
 
-        self.assertIn("(expected: ['2'], actual 1)", logs.output[0])
+        output = "\n".join(logs.output)
+        self.assertIn("Skipped, already updated: 1", output)
+        self.assertIn("Skipped, not from previous version (expected: ['2']): {'1': 2, '0': 1}", output)
+        self.assertEqual(1, output.count("not from previous version"))
 
     def test_update_old_filters_does_not_build_request_query_snapshot(self):
         updater = QueryRequestUpdater(
@@ -99,14 +107,13 @@ class TestQueryRequestUpdater(BaseTests):
             static_required_filters={},
             resource_name_mapping={},
         )
-        resource_filter = Filter(uuid="filter-uuid", query_version="1", fhir_resource="SomeResource", filter="SomeFilterA=SomeValue")
+        resource_filter = create_filter(new_random_user(), "SomeResource", "SomeFilterA=SomeValue", query_version="1")
 
-        with patch.object(query_request_updater_module.FhirFilter.objects, "all", return_value=[resource_filter]):
-            updater.update_old_filters(dry_run=False, debug=False)
+        updater.update_old_filters(dry_run=False, debug=False)
 
+        resource_filter.refresh_from_db()
         self.assertEqual("2", resource_filter.query_version)
         self.assertEqual("SomeFilterB=SomeValue", resource_filter.filter)
-        self.assertTrue(resource_filter.saved)
 
     def test_every_inner_join_child_is_processed(self):
         updater = QueryRequestUpdater(
@@ -221,10 +228,20 @@ class Filter:
     query_version: str
     fhir_resource: str
     filter: str
-    saved: bool = False
 
-    def save(self, **kwargs):
-        self.saved = True
+
+class FakeQuerySet(list):
+    def count(self):
+        return len(self)
+
+    def iterator(self, chunk_size=None):
+        return iter(self)
+
+
+def create_filter(owner, resource, fhir_filter, query_version="v1.6.4", name="filter"):
+    return FhirFilter.objects.create(
+        owner=owner, name=name, fhir_resource=resource, fhir_version="4.0", query_version=query_version, filter=fhir_filter
+    )
 
 
 class TestPatchRequestsV162(BaseTests):
@@ -351,10 +368,6 @@ class Snapshot:
     request_id: str
     serialized_query: str
     deleted: object = None
-    saved: bool = False
-
-    def save(self):
-        self.saved = True
 
 
 class TestPatchRequestsV170(BaseTests):
@@ -458,13 +471,15 @@ class TestPatchRequestsV170(BaseTests):
         self.assertEqual([], upgraded)
 
     def test_update_old_filters(self):
-        biology_filter = Filter(uuid="bio", query_version="v1.6.4", fhir_resource="Observation", filter="code=123&encounter.status=finished")
-        other_filter = Filter(uuid="other", query_version="v1.6.4", fhir_resource="Condition", filter="code=I10&encounter.status=finished")
+        user = new_random_user()
+        biology_filter = create_filter(user, "Observation", "code=123&encounter.status=finished", name="biology")
+        other_filter = create_filter(user, "Condition", "code=I10&encounter.status=finished", name="other")
 
-        with patch.object(query_request_updater_module.FhirFilter.objects, "all", return_value=[biology_filter, other_filter]):
-            upgraded = updater_v170.update_old_filters(dry_run=False, debug=False)
+        upgraded = updater_v170.update_old_filters(dry_run=False, debug=False)
 
-        self.assertEqual(["bio"], [f.filter_uuid for f in upgraded])
+        self.assertEqual([biology_filter.uuid], [f.filter_uuid for f in upgraded])
+        biology_filter.refresh_from_db()
+        other_filter.refresh_from_db()
         self.assertEqual("code=123", biology_filter.filter)
         self.assertEqual("v1.7.0", biology_filter.query_version)
         self.assertEqual("code=I10&encounter.status=finished", other_filter.filter)
@@ -482,9 +497,10 @@ class TestPatchRequestsV170(BaseTests):
         bio_filter = Filter(uuid="bio", query_version="v1.6.4", fhir_resource="Observation", filter="encounter.status=finished")
 
         with (
-            patch.object(query_request_updater_module.RequestQuerySnapshot.objects, "all", return_value=snapshots),
-            patch.object(query_request_updater_module.FhirFilter.objects, "all", return_value=[bio_filter]),
+            patch.object(query_request_updater_module.RequestQuerySnapshot.objects, "all", return_value=FakeQuerySet(snapshots)),
+            patch.object(query_request_updater_module.FhirFilter.objects, "all", return_value=FakeQuerySet([bio_filter])),
             patch.object(query_request_updater_module.CohortResult.objects, "filter") as cohorts,
+            patch.object(query_request_updater_module, "bulk_save") as bulk_save,
             patch.object(updater_v170, "log_recap_table") as log_recap,
         ):
             cohorts.return_value.count.return_value = 5
@@ -492,8 +508,7 @@ class TestPatchRequestsV170(BaseTests):
 
         log_recap.assert_called_once_with({"snapshots": 3, "active_snapshots": 2, "requests": 1, "cohorts": 5, "filters": 1}, True)
         cohorts.assert_called_once_with(request_query_snapshot_id__in=["s1", "s2"])
-        self.assertFalse(any(s.saved for s in snapshots))
-        self.assertFalse(bio_filter.saved)
+        bulk_save.assert_not_called()
 
     def test_log_recap_table(self):
         recap = {"snapshots": 3, "active_snapshots": 2, "requests": 1, "cohorts": 5, "filters": 1}
@@ -545,7 +560,7 @@ class TestQueryPatchSave(BaseTests):
         loaded = RequestQuerySnapshot.objects.get(pk=snapshot.pk)
         RequestQuerySnapshot.all_objects.filter(pk=snapshot.pk).update(name="renamed", perimeters_ids=["42"])
 
-        with patch.object(query_request_updater_module.RequestQuerySnapshot.objects, "all", return_value=[loaded]):
+        with patch.object(query_request_updater_module.RequestQuerySnapshot.objects, "all", return_value=FakeQuerySet([loaded])):
             updater_v170.update_old_query_snapshots(dry_run=False, with_filters=False)
 
         saved = RequestQuerySnapshot.all_objects.get(pk=snapshot.pk)
@@ -567,7 +582,7 @@ class TestQueryPatchSave(BaseTests):
         loaded = FhirFilter.objects.get(pk=fhir_filter.pk)
         FhirFilter.all_objects.filter(pk=fhir_filter.pk).update(name="renamed")
 
-        with patch.object(query_request_updater_module.FhirFilter.objects, "all", return_value=[loaded]):
+        with patch.object(query_request_updater_module.FhirFilter.objects, "all", return_value=FakeQuerySet([loaded])):
             updater_v170.update_old_filters(dry_run=False)
 
         saved = FhirFilter.all_objects.get(pk=fhir_filter.pk)
@@ -638,11 +653,170 @@ class TestQueryPatchLogs(BaseTests):
 
     def test_debug_files_are_not_written_by_default(self):
         with (
-            patch.object(query_request_updater_module.RequestQuerySnapshot.objects, "all", return_value=[]),
-            patch.object(query_request_updater_module.FhirFilter.objects, "all", return_value=[]),
+            patch.object(query_request_updater_module.RequestQuerySnapshot.objects, "all", return_value=FakeQuerySet()),
+            patch.object(query_request_updater_module.FhirFilter.objects, "all", return_value=FakeQuerySet()),
             patch.object(query_request_updater_module.tempfile, "mkdtemp") as mkdtemp,
         ):
             updater_v170.update_old_query_snapshots()
             updater_v170.update_old_filters()
 
         mkdtemp.assert_not_called()
+
+
+class TestQueryPatchBatches(BaseTests):
+    VERSION_ONLY = {"version": "v1.6.4", "_type": "resource", "resourceType": "Condition", "fhirFilter": "code=123"}
+    REWRITTEN = {"version": "v1.6.4", "_type": "resource", "resourceType": "Observation", "fhirFilter": "code=123&encounter.status=finished"}
+
+    def setUp(self):
+        super().setUp()
+        self.user = new_random_user()
+        folder = Folder.objects.create(owner=self.user, name="folder")
+        self.request = RequestModel.objects.create(owner=self.user, name="request", parent_folder=folder)
+
+    def create_snapshot(self, query):
+        return RequestQuerySnapshot.objects.create(owner=self.user, request=self.request, serialized_query=json.dumps(query))
+
+    @staticmethod
+    def version_of(snapshot):
+        snapshot.refresh_from_db()
+        return json.loads(snapshot.serialized_query)["version"]
+
+    def test_every_batch_is_saved(self):
+        snapshots = [self.create_snapshot(self.VERSION_ONLY) for _ in range(5)]
+
+        with patch.object(query_request_updater_module, "BATCH_SIZE", 2):
+            updater_v170.update_old_query_snapshots(dry_run=False, with_filters=False)
+
+        self.assertEqual(["v1.7.0"] * 5, [self.version_of(s) for s in snapshots])
+
+    def test_number_of_sql_queries_does_not_grow_with_the_number_of_rows(self):
+        def count_queries(rows):
+            RequestQuerySnapshot.all_objects.all().delete()
+            for _ in range(rows):
+                self.create_snapshot(self.REWRITTEN)
+            with CaptureQueriesContext(connection) as queries:
+                updater_v170.update_old_query_snapshots(dry_run=False, with_filters=False)
+            return len(queries)
+
+        self.assertEqual(count_queries(2), count_queries(10))
+
+    def test_backup_is_only_kept_when_the_content_changes(self):
+        version_only = self.create_snapshot(self.VERSION_ONLY)
+        rewritten = self.create_snapshot(self.REWRITTEN)
+        before = rewritten.serialized_query
+
+        updater_v170.update_old_query_snapshots(dry_run=False, with_filters=False)
+
+        self.assertEqual("v1.7.0", self.version_of(version_only))
+        self.assertEqual([], list(version_only.patches.all()))
+        self.assertEqual([(1, before)], [(p.patch_version, p.serialized_query) for p in rewritten.patches.all()])
+        rewritten.restore_from_patch(str(rewritten.uuid), 1)
+        self.assertEqual("v1.6.4", self.version_of(rewritten))
+
+    def test_backup_follows_the_previous_ones(self):
+        snapshot = self.create_snapshot(self.VERSION_ONLY)
+        snapshot.serialized_query = json.dumps(self.REWRITTEN)
+        snapshot.save()
+
+        updater_v170.update_old_query_snapshots(dry_run=False, with_filters=False)
+
+        self.assertEqual([1, 2], [p.patch_version for p in snapshot.patches.all()])
+
+    def test_filter_backup_is_only_kept_when_the_content_changes(self):
+        version_only = create_filter(self.user, "Condition", "code=123", name="version only")
+        rewritten = create_filter(self.user, "Observation", "code=123&encounter.status=finished", name="rewritten")
+
+        updater_v170.update_old_filters(dry_run=False)
+
+        version_only.refresh_from_db()
+        self.assertEqual("v1.7.0", version_only.query_version)
+        self.assertEqual([], list(version_only.patches.all()))
+        self.assertEqual([(1, "code=123&encounter.status=finished")], [(p.patch_version, p.filter) for p in rewritten.patches.all()])
+
+    def test_cache_is_invalidated_once_at_the_end(self):
+        for _ in range(3):
+            self.create_snapshot(self.REWRITTEN)
+
+        with (
+            patch.object(cohort_basemodel, "invalidate_cache") as per_row,
+            patch.object(query_request_updater_module, "invalidate_cache") as at_the_end,
+        ):
+            updater_v170.update_old_query_snapshots(dry_run=False, with_filters=False)
+
+        per_row.assert_not_called()
+        self.assertCountEqual(["Request", "RequestQuerySnapshot", "User"], [c.kwargs["model_name"] for c in at_the_end.call_args_list])
+
+    def test_cache_is_invalidated_even_when_nothing_is_left_to_write(self):
+        # a rerun after an interrupted patch must not leave the cache stale
+        with patch.object(query_request_updater_module, "invalidate_cache") as invalidate:
+            updater_v170.update_old_query_snapshots(dry_run=False, with_filters=False)
+
+        self.assertCountEqual(["Request", "RequestQuerySnapshot", "User"], [c.kwargs["model_name"] for c in invalidate.call_args_list])
+
+    def test_dry_run_changes_nothing(self):
+        snapshot = self.create_snapshot(self.REWRITTEN)
+
+        with patch.object(query_request_updater_module, "invalidate_cache") as invalidate:
+            updater_v170.update_old_query_snapshots(dry_run=True, with_filters=False)
+
+        self.assertEqual("v1.6.4", self.version_of(snapshot))
+        self.assertEqual([], list(snapshot.patches.all()))
+        invalidate.assert_not_called()
+
+    def test_progress_is_logged(self):
+        for _ in range(5):
+            self.create_snapshot(self.VERSION_ONLY)
+
+        with patch.object(query_request_updater_module, "BATCH_SIZE", 2):
+            with self.assertLogs("cohort.scripts.query_request_updater", level="INFO") as logs:
+                updater_v170.update_old_query_snapshots(dry_run=True, with_filters=False)
+
+        output = "\n".join(logs.output)
+        for step in ["Snapshots: 2/5", "Snapshots: 4/5", "Snapshots: 5/5"]:
+            self.assertIn(step, output)
+
+
+class TestPatchRequestsCommand(BaseTests):
+    def setUp(self):
+        super().setUp()
+        self.filter = create_filter(new_random_user(), "Observation", "code=123&encounter.status=finished")
+
+    def test_dry_run_by_default(self):
+        call_command("patch_requests", "v1.7.0")
+
+        self.filter.refresh_from_db()
+        self.assertEqual("v1.6.4", self.filter.query_version)
+
+    def test_apply_writes_the_changes(self):
+        call_command("patch_requests", "v1.7.0", "--apply")
+
+        self.filter.refresh_from_db()
+        self.assertEqual("v1.7.0", self.filter.query_version)
+        self.assertEqual("code=123", self.filter.filter)
+
+    def test_filters_can_be_left_out(self):
+        call_command("patch_requests", "v1.7.0", "--apply", "--without-filters")
+
+        self.filter.refresh_from_db()
+        self.assertEqual("v1.6.4", self.filter.query_version)
+
+    def test_every_patch_script_can_be_run_by_its_version(self):
+        scripts = Path(query_request_updater_module.__file__).parent.glob("patch_requests_v*.py")
+        versions = ["v" + ".".join(script.stem.removeprefix("patch_requests_v")) for script in scripts]
+        versions.remove("v1.3.0")
+
+        for version in versions:
+            with self.subTest(version), patch.object(QueryRequestUpdater, "update_old_query_snapshots") as run:
+                call_command("patch_requests", version)
+                run.assert_called_once_with(dry_run=True, debug=False, with_filters=True)
+
+    def test_patch_that_would_rewrite_queries_of_any_version_is_refused(self):
+        with patch.object(QueryRequestUpdater, "update_old_query_snapshots") as run, self.assertRaisesRegex(CommandError, "any version"):
+            call_command("patch_requests", "v1.3.0", "--apply")
+
+        run.assert_not_called()
+
+    def test_unknown_version_is_refused(self):
+        for version in ["v9.9.9", "latest"]:
+            with self.subTest(version), self.assertRaises(CommandError):
+                call_command("patch_requests", version)
