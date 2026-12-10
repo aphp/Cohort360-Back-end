@@ -157,7 +157,10 @@ class ExportService:
                 continue
             cohort_subset_status = subset.request_job_status
             if cohort_subset_status == JobStatus.failed:
-                failure_reason = "One or multiple cohort subsets has failed"
+                # same "[service - step]" format as the exporters app, which this app must not depend on (opt-in app)
+                failure_reason = f"[Query Executor - cohort subset creation] Cohort subset `{subset.pk}` for table `{table.name}` has failed"
+                if subset.request_job_fail_msg:
+                    failure_reason = f"{failure_reason}: {subset.request_job_fail_msg}"
                 logger.info(f"Export[{export.uuid}]: Aborting export - {failure_reason}")
                 ExportManager().mark_as_failed(export=export, reason=failure_reason)
                 return

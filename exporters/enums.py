@@ -21,14 +21,25 @@ class ExportTypes(Enum):
         return self.allow_download
 
 
-class ExportStep(Enum):
-    """Steps of an export that call a third-party service, named after the export flow (ref gestion-de-projet#3065)"""
+HADOOP_API = "Hadoop API"
+DATA_EXPORTER = "DataExporter"
 
-    HIVE_DB_CREATION = ("Hadoop API", "export preparation (Hive DB creation)")
-    TECHNICAL_USER_RIGHTS = ("Hadoop API", "export preparation (rights for the technical user)")
-    EXPORT_REQUEST = ("DataExporter", "export request")
-    EXPORT_JOB_TRACKING = ("DataExporter", "export job tracking")
-    DATALAB_RIGHTS = ("Hadoop API", "export finalization (rights for the datalab)")
+
+class ExportThirdPartyStep(Enum):
+    """Export steps that call a third-party service, used to name the failing step and service
+    in failure reasons: `[service - step] cause` (ref #3907).
+
+    Not the whole export flow (ref gestion-de-projet#3065): steps with no third-party call
+    (cohort subsets, tables creation, notifications) are not listed.
+    """
+
+    # labels follow the ticket's examples (gestion-de-projet#3907); `{job_id}` is filled in when the step fails
+    HIVE_DB_CREATION = (HADOOP_API, "Hive DB creation")
+    TECHNICAL_USER_RIGHTS = (HADOOP_API, "rights on the DB")
+    EXPORT_REQUEST = (DATA_EXPORTER, "job launch (POST /yaml)")
+    EXPORT_JOB_TRACKING = (DATA_EXPORTER, "job {job_id} tracking (GET /task_status)")
+    # the ticket names this step "Finalisation": the service to notify is the Hadoop API
+    DATALAB_RIGHTS = (HADOOP_API, "finalization, datalab rights")
 
     def __init__(self, service: str, label: str):
         self.service = service
