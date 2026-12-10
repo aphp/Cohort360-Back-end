@@ -90,19 +90,9 @@ To create a new patch script (e.g., `patch_requests_v162.py`):
 
 ## Running Patch Scripts
 
-### Development Environment
 ```bash
-python manage.py shell
-```
-
-```python
-from cohort.scripts.patch_requests_v161 import updater_v161
-
-updater_v161.update_old_query_snapshots(
-    dry_run=True,  # Set to False to apply changes
-    debug=True,  # Save the modified queries to a temporary directory
-    with_filters=True,  # Also update FhirFilter objects
-)
+python manage.py patch_requests v1.7.0          # dry run, nothing is written
+python manage.py patch_requests v1.7.0 --apply  # writes the changes
 ```
 
 ### Production Environment
@@ -116,29 +106,19 @@ updater_v161.update_old_query_snapshots(
    source .venv/bin/activate
    ```
 
-3. Run Django shell:
-   ```bash
-   python manage.py shell
-   ```
+3. Run the dry run, check its recap, then run the patch with `--apply`.
 
-4. Execute the patch:
-   ```python
-   from cohort.scripts.patch_requests_v161 import updater_v161
+## Options
 
-   updater_v161.update_old_query_snapshots(
-       dry_run=False,
-       debug=False,
-       with_filters=True,
-   )
-   ```
+- `--apply`: writes the changes. Without it, only shows what would be changed
+- `--debug`: logs the uuid of each modified query and saves them, before and after, to a temporary directory. These files contain patient data, delete them after use
+- `--without-filters`: leaves the standalone FhirFilter objects untouched
 
-## Parameters
+v1.3.0 cannot be run from the command: it would rewrite the queries of any version, including newer ones.
 
-- `dry_run` (bool): When `True`, shows what would be changed without applying changes
-- `debug` (bool): Logs the uuid of each modified query and saves them, before and after, to a temporary directory. These files contain patient data, delete them after use. `False` by default
-- `with_filters` (bool): Also updates standalone FhirFilter objects
+Rows are written in batches. The previous content is backed up (`RequestQuerySnapshotPatch`, `FilterFhirPatch`) when it changes, not when only the version number does. The cache is invalidated once, at the end.
 
-`update_old_query_snapshots` logs a recap of what was actually modified, which is the figure to report after a dry run:
+The command logs a recap of what was actually modified, which is the figure to report after a dry run:
 
 ```
 +------------------------------------------+----------+
@@ -156,8 +136,8 @@ updater_v161.update_old_query_snapshots(
 
 ## Best Practices
 
-1. **Always test with dry_run=True first** to validate changes
-2. **Use debug=True** on a dry run to review the changes
+1. **Always do a dry run first** to validate changes
+2. **Use --debug** on a dry run to review the changes
 3. **Version incrementally** - each script should handle one version bump
 4. **Handle multiple previous versions** when consolidating updates
 5. **Test transformations thoroughly** before production deployment
