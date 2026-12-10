@@ -164,7 +164,9 @@ class QueryRequestUpdater:
 
     def process_inner_join(self, query) -> bool:
         if query.get("_type") == "InnerJoin":
-            return any([self.process_inner_join(child) for child in query["child"]])
+            # every child must be processed, even once one of them has changed
+            changes = [self.process_inner_join(child) for child in query["child"]]
+            return True in changes
         else:
             return self.process_resource(query, "fhirFilter")
 
@@ -229,7 +231,7 @@ class QueryRequestUpdater:
             query["version"] = self.version_name
         except Exception:
             # no exc_info: the admin email would include local variables, so the query itself
-            logger.error("Failed to process query %s\n%s", query_id, traceback.format_exc())
+            logger.error("Failed to process query %s\n%s", query_id, traceback.format_exc())  # NOSONAR
             if debug_path:
                 failed_path, _ = tempfile.mkstemp(dir=str(debug_path))
                 with open(failed_path, "w") as fh:
@@ -257,7 +259,7 @@ class QueryRequestUpdater:
                 query_version = query.get("version", None)
             except Exception:
                 error_loading += 1
-                logger.error("Could not load query %s\n%s", query_id, traceback.format_exc())
+                logger.error("Could not load query %s\n%s", query_id, traceback.format_exc())  # NOSONAR
                 continue
             has_changed, was_upgraded = self.process_query(query, debug_path, query_id)
             updated_query = json.dumps(query)
