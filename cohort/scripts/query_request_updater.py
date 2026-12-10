@@ -327,15 +327,11 @@ class QueryRequestUpdater:
         """
         error_loading = 0
         processed = 0
-        upgraded = 0
         changed_queries = []
         upgraded_queries = []
-        debug_path: Optional[Path] = None
         versions_recap = {}
-        already_updated = 0
-        other_versions: Counter = Counter()
-        if debug:
-            debug_path = Path(tempfile.mkdtemp(prefix=f"update_{self.version_name}_"))
+        loaded_versions: Counter = Counter()
+        debug_path = Path(tempfile.mkdtemp(prefix=f"update_{self.version_name}_")) if debug else None
         for rqs in queries:
             query_id = getattr(rqs, "uuid", None)
             try:
@@ -345,38 +341,47 @@ class QueryRequestUpdater:
                 error_loading += 1
                 logger.error("Could not load query %s\n%s", query_id, traceback.format_exc())  # NOSONAR
                 continue
-            if query_version == self.version_name:
-                already_updated += 1
-            elif not self.is_from_previous_version(query_version):
-                other_versions[query_version] += 1
+            loaded_versions[query_version] += 1
             has_changed, was_upgraded = self.process_query(query, debug_path, query_id)
             updated_query = json.dumps(query)
             new_query_version = self.version_name if has_changed else query_version
             versions_recap[new_query_version] = versions_recap.get(new_query_version, 0) + 1
-            if has_changed:
-                processed += 1
-                if was_upgraded:
-                    upgraded += 1
-                    upgraded_queries.append(rqs)
-                    if debug:
-                        logger.info("Updating query %s", query_id)
-                        changed_queries.append({"before": rqs.serialized_query, "after": updated_query})
-                rqs.serialized_query = updated_query
-                if not dry_run:
-                    save_query(rqs)
-        logger.info(f"Processed {processed} queries ({upgraded} upgraded)")
+            if not has_changed:
+                continue
+            processed += 1
+            if was_upgraded:
+                upgraded_queries.append(rqs)
+                if debug:
+                    logger.info("Updating query %s", query_id)
+                    changed_queries.append({"before": rqs.serialized_query, "after": updated_query})
+            rqs.serialized_query = updated_query
+            if not dry_run:
+                save_query(rqs)
+        logger.info(f"Processed {processed} queries ({len(upgraded_queries)} upgraded)")
         logger.info(f"Versions recap : {versions_recap}")
-        logger.info(f"Skipped, already updated: {already_updated}")
+        self.log_skipped(loaded_versions, error_loading)
+        self.write_debug_files(debug_path, changed_queries)
+        return upgraded_queries
+
+    def log_skipped(self, loaded_versions: Counter, error_loading: int):
+        logger.info(f"Skipped, already updated: {loaded_versions[self.version_name]}")
+        other_versions = {
+            version: count
+            for version, count in loaded_versions.items()
+            if version != self.version_name and not self.is_from_previous_version(version)
+        }
         if other_versions:
-            logger.info(f"Skipped, not from previous version (expected: {self.previous_version_name}): {dict(other_versions)}")
+            logger.info(f"Skipped, not from previous version (expected: {self.previous_version_name}): {other_versions}")
         if error_loading:
             logger.warning(f"{error_loading} failed to load")
-        if debug:
-            with open(debug_path / "before", "w") as fh:
-                json.dump([json.loads(c["before"]) for c in changed_queries], fh, indent=2)
-            with open(debug_path / "after", "w") as fh:
-                json.dump([json.loads(c["after"]) for c in changed_queries], fh, indent=2)
-        return upgraded_queries
+
+    @staticmethod
+    def write_debug_files(debug_path: Optional[Path], changed_queries: List[Dict[str, str]]):
+        if not debug_path:
+            return
+        for state in ("before", "after"):
+            with open(debug_path / state, "w") as fh:
+                json.dump([json.loads(c[state]) for c in changed_queries], fh, indent=2)
 
     def update_old_query_snapshots(self, dry_run: bool = True, debug: bool = False, with_filters: bool = True):
         """
