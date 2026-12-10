@@ -100,7 +100,7 @@ from cohort.scripts.patch_requests_v161 import updater_v161
 
 updater_v161.update_old_query_snapshots(
     dry_run=True,  # Set to False to apply changes
-    debug=True,  # Enable debug logging
+    debug=True,  # Save the modified queries to a temporary directory
     with_filters=True,  # Also update FhirFilter objects
 )
 ```
@@ -127,7 +127,7 @@ updater_v161.update_old_query_snapshots(
 
    updater_v161.update_old_query_snapshots(
        dry_run=False,
-       debug=True,
+       debug=False,
        with_filters=True,
    )
    ```
@@ -135,7 +135,7 @@ updater_v161.update_old_query_snapshots(
 ## Parameters
 
 - `dry_run` (bool): When `True`, shows what would be changed without applying changes
-- `debug` (bool): Enables verbose logging and saves debug files
+- `debug` (bool): Logs the uuid of each modified query and saves them, before and after, to a temporary directory. These files contain patient data, delete them after use. `False` by default
 - `with_filters` (bool): Also updates standalone FhirFilter objects
 
 `update_old_query_snapshots` logs a recap of what was actually modified, which is the figure to report after a dry run:
@@ -157,7 +157,7 @@ updater_v161.update_old_query_snapshots(
 ## Best Practices
 
 1. **Always test with dry_run=True first** to validate changes
-2. **Use debug=True** to get detailed logs and debug files
+2. **Use debug=True** on a dry run to review the changes
 3. **Version incrementally** - each script should handle one version bump
 4. **Handle multiple previous versions** when consolidating updates
 5. **Test transformations thoroughly** before production deployment
