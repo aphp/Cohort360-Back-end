@@ -1,6 +1,7 @@
 import json
 import logging
 import tempfile
+import traceback
 from dataclasses import dataclass
 from functools import reduce
 from pathlib import Path
@@ -20,6 +21,10 @@ MATCH_ALL_VALUES = "__MATCH_ALL_VALUES__"
 class _FilterQuerySnapshot:
     filter_uuid: Any
     serialized_query: str
+
+    @property
+    def uuid(self):
+        return self.filter_uuid
 
 
 def find_mapped_code(
@@ -159,10 +164,7 @@ class QueryRequestUpdater:
 
     def process_inner_join(self, query) -> bool:
         if query.get("_type") == "InnerJoin":
-            has_changed = False
-            for child in query["child"]:
-                has_changed = has_changed or self.process_inner_join(child)
-            return has_changed
+            return any([self.process_inner_join(child) for child in query["child"]])
         else:
             return self.process_resource(query, "fhirFilter")
 
@@ -196,7 +198,7 @@ class QueryRequestUpdater:
             return has_changed
         return False
 
-    def process_query(self, query, debug_path: Optional[Path] = None) -> Tuple[bool, bool]:
+    def process_query(self, query, debug_path: Optional[Path] = None, query_id: Any = None) -> Tuple[bool, bool]:
         """
         By default has_changed will be True even if there is no modification since we need to upgrade the version number
         Returns: A tuple has_changed, was_upgraded
@@ -225,8 +227,9 @@ class QueryRequestUpdater:
                 raise ValueError(f"Unknown query type {_type}")
 
             query["version"] = self.version_name
-        except Exception as e:
-            logger.error(f"Failed to process query {query}", exc_info=e)
+        except Exception:
+            # no exc_info: the admin email would include local variables, so the query itself
+            logger.error("Failed to process query %s\n%s", query_id, traceback.format_exc())
             if debug_path:
                 failed_path, _ = tempfile.mkstemp(dir=str(debug_path))
                 with open(failed_path, "w") as fh:
@@ -248,14 +251,15 @@ class QueryRequestUpdater:
         if debug:
             debug_path = Path(tempfile.mkdtemp(prefix=f"update_{self.version_name}_"))
         for rqs in queries:
+            query_id = getattr(rqs, "uuid", None)
             try:
                 query = json.loads(rqs.serialized_query)
                 query_version = query.get("version", None)
-            except Exception as e:
+            except Exception:
                 error_loading += 1
-                logger.error("Could not load query %s", rqs.serialized_query, exc_info=e)
+                logger.error("Could not load query %s\n%s", query_id, traceback.format_exc())
                 continue
-            has_changed, was_upgraded = self.process_query(query, debug_path)
+            has_changed, was_upgraded = self.process_query(query, debug_path, query_id)
             updated_query = json.dumps(query)
             new_query_version = self.version_name if has_changed else query_version
             versions_recap[new_query_version] = versions_recap.get(new_query_version, 0) + 1
@@ -265,7 +269,7 @@ class QueryRequestUpdater:
                     upgraded += 1
                     upgraded_queries.append(rqs)
                     if debug:
-                        logger.info(f"Updating query from {rqs.serialized_query} to {updated_query}")
+                        logger.info("Updating query %s", query_id)
                         changed_queries.append({"before": rqs.serialized_query, "after": updated_query})
                 rqs.serialized_query = updated_query
                 if not dry_run:
@@ -281,14 +285,16 @@ class QueryRequestUpdater:
                 json.dump([json.loads(c["after"]) for c in changed_queries], fh, indent=2)
         return upgraded_queries
 
-    def update_old_query_snapshots(self, dry_run: bool = True, debug: bool = True, with_filters: bool = True):
+    def update_old_query_snapshots(self, dry_run: bool = True, debug: bool = False, with_filters: bool = True):
         """
         Logs a recap of the modified snapshots, requests, cohorts and filters.
         RequestQuerySnapshot.objects includes soft deleted snapshots: they are migrated but counted apart.
         """
         logger.info(f"Will update requests to version {self.version_name}. Dry run : {dry_run}")
         all_rqs: List[RequestQuerySnapshot] = RequestQuerySnapshot.objects.all()
-        upgraded_rqs = self.do_update_old_query_snapshots(all_rqs, lambda r: r.save(keep_deleted=True), dry_run, debug)
+        upgraded_rqs = self.do_update_old_query_snapshots(
+            all_rqs, lambda r: r.save(keep_deleted=True, update_fields=["serialized_query", "modified_at"]), dry_run, debug
+        )
         active_rqs = [rqs for rqs in upgraded_rqs if rqs.deleted is None]
         recap = {
             "snapshots": len(upgraded_rqs),
@@ -322,10 +328,10 @@ class QueryRequestUpdater:
                 query = json.loads(f.serialized_query)
                 resource_filter.query_version = query.get("version", self.version_name)
                 resource_filter.filter = query["fhirFilter"]
-                resource_filter.save(keep_deleted=True)
+                resource_filter.save(keep_deleted=True, update_fields=["filter", "query_version", "modified_at"])
                 return
 
-    def update_old_filters(self, dry_run: bool = True, debug: bool = True) -> List[_FilterQuerySnapshot]:
+    def update_old_filters(self, dry_run: bool = True, debug: bool = False) -> List[_FilterQuerySnapshot]:
         logger.info(f"Will update filters to version {self.version_name}. Dry run : {dry_run}")
         all_filters: List[FhirFilter] = FhirFilter.objects.all()
         return self.do_update_old_query_snapshots(

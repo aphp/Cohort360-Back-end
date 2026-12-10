@@ -1,9 +1,16 @@
 import dataclasses
 import json
+import logging
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
+from django.core import mail
+from django.test import override_settings
+from django.utils.log import AdminEmailHandler
+
 from admin_cohort.tests.tests_tools import BaseTests, new_random_user
-from cohort.models import Folder, Request as RequestModel, RequestQuerySnapshot
+from cohort.models import FhirFilter, Folder, Request as RequestModel, RequestQuerySnapshot
 from cohort.scripts import query_request_updater as query_request_updater_module
 from cohort.scripts.patch_requests_v145 import return_filter_if_not_exist
 from cohort.scripts.patch_requests_v162 import CCAM_OLD_CODESYSTEM, map_ccam_code_token, map_ccam_codes, updater_v162
@@ -100,6 +107,24 @@ class TestQueryRequestUpdater(BaseTests):
         self.assertEqual("2", resource_filter.query_version)
         self.assertEqual("SomeFilterB=SomeValue", resource_filter.filter)
         self.assertTrue(resource_filter.saved)
+
+    def test_every_inner_join_child_is_processed(self):
+        updater = QueryRequestUpdater(
+            version_name="2",
+            previous_version_name=["1"],
+            filter_mapping={"SomeResource": {"SomeFilterA": "SomeFilterB"}},
+            filter_names_to_skip={},
+            filter_values_mapping={},
+            static_required_filters={},
+            resource_name_mapping={},
+        )
+        child = {"resourceType": "SomeResource", "fhirFilter": "SomeFilterA=x"}
+        query = {"version": "1", "_type": "InnerJoin", "child": [dict(child), {"_type": "InnerJoin", "child": [dict(child), dict(child)]}]}
+
+        self.assertEqual((True, True), updater.process_query(query))
+
+        children = [query["child"][0], *query["child"][1]["child"]]
+        self.assertEqual(["SomeFilterB=x"] * 3, [c["fhirFilter"] for c in children])
 
     def test_update_old_query_snapshots(self):
         new_version = "turbo2000"
@@ -500,3 +525,124 @@ class TestPatchRequestsV170(BaseTests):
         snapshot = RequestQuerySnapshot.all_objects.get(pk=snapshot.pk)
         self.assertEqual("v1.7.0", json.loads(snapshot.serialized_query)["version"])
         self.assertIsNotNone(snapshot.deleted)
+
+
+class TestQueryPatchSave(BaseTests):
+    def setUp(self):
+        super().setUp()
+        self.user = new_random_user()
+
+    def test_snapshot_changes_made_during_the_patch_are_kept(self):
+        request = RequestModel.objects.create(owner=self.user, name="request", parent_folder=Folder.objects.create(owner=self.user, name="folder"))
+        query = json.dumps(
+            {
+                "version": "v1.6.4",
+                "_type": "request",
+                "request": {"_type": "basicResource", "resourceType": "Observation", "filterFhir": "code=123&encounter.status=finished"},
+            }
+        )
+        snapshot = RequestQuerySnapshot.objects.create(owner=self.user, request=request, serialized_query=query)
+        loaded = RequestQuerySnapshot.objects.get(pk=snapshot.pk)
+        RequestQuerySnapshot.all_objects.filter(pk=snapshot.pk).update(name="renamed", perimeters_ids=["42"])
+
+        with patch.object(query_request_updater_module.RequestQuerySnapshot.objects, "all", return_value=[loaded]):
+            updater_v170.update_old_query_snapshots(dry_run=False, with_filters=False)
+
+        saved = RequestQuerySnapshot.all_objects.get(pk=snapshot.pk)
+        self.assertEqual("renamed", saved.name)
+        self.assertEqual(["42"], saved.perimeters_ids)
+        self.assertEqual("v1.7.0", json.loads(saved.serialized_query)["version"])
+        self.assertGreater(saved.modified_at, snapshot.modified_at)
+        self.assertEqual([query], [p.serialized_query for p in saved.patches.all()])
+
+    def test_filter_changes_made_during_the_patch_are_kept(self):
+        fhir_filter = FhirFilter.objects.create(
+            owner=self.user,
+            name="biology",
+            fhir_resource="Observation",
+            fhir_version="4.0",
+            query_version="v1.6.4",
+            filter="code=123&encounter.status=finished",
+        )
+        loaded = FhirFilter.objects.get(pk=fhir_filter.pk)
+        FhirFilter.all_objects.filter(pk=fhir_filter.pk).update(name="renamed")
+
+        with patch.object(query_request_updater_module.FhirFilter.objects, "all", return_value=[loaded]):
+            updater_v170.update_old_filters(dry_run=False)
+
+        saved = FhirFilter.all_objects.get(pk=fhir_filter.pk)
+        self.assertEqual("renamed", saved.name)
+        self.assertEqual("code=123", saved.filter)
+        self.assertEqual("v1.7.0", saved.query_version)
+        self.assertGreater(saved.modified_at, fhir_filter.modified_at)
+        self.assertEqual(["code=123&encounter.status=finished"], [p.filter for p in saved.patches.all()])
+
+
+class TestQueryPatchLogs(BaseTests):
+    IPP = "8000000001"
+
+    def test_query_content_is_not_logged(self):
+        upgraded = {
+            "version": "v1.6.4",
+            "_type": "resource",
+            "resourceType": "Observation",
+            "fhirFilter": f"subject.identifier={self.IPP}&encounter.status=finished",
+        }
+        failing = {"version": "v1.6.4", "_type": "unknown", "fhirFilter": f"subject.identifier={self.IPP}"}
+        queries = [
+            Snapshot(uuid="upgraded", request_id="r", serialized_query=json.dumps(upgraded)),
+            Snapshot(uuid="failing", request_id="r", serialized_query=json.dumps(failing)),
+            Snapshot(uuid="unreadable", request_id="r", serialized_query=f"not json {self.IPP}"),
+        ]
+
+        with self.assertLogs("cohort.scripts.query_request_updater", level="INFO") as logs:
+            updater_v170.do_update_old_query_snapshots(queries, lambda r: None, dry_run=True, debug=True)
+
+        output = "\n".join(logs.output)
+        self.assertNotIn(self.IPP, output)
+        self.assertIn("Updating query upgraded", output)
+        self.assertIn("Failed to process query failing", output)
+        self.assertIn("Could not load query unreadable", output)
+
+    @override_settings(ADMINS=[("admin", "admin@example.org")])
+    def test_query_content_is_not_sent_to_admins(self):
+        queries = [
+            Snapshot(uuid="failing", request_id="r", serialized_query=json.dumps({"version": "v1.6.4", "_type": "unknown", "ipp": self.IPP})),
+            Snapshot(uuid="unreadable", request_id="r", serialized_query=f"not json {self.IPP}"),
+        ]
+        logger = logging.getLogger("cohort.scripts.query_request_updater")
+        handler = AdminEmailHandler(include_html=True)
+        handler.setLevel(logging.ERROR)
+        logger.addHandler(handler)
+        self.addCleanup(logger.removeHandler, handler)
+
+        updater_v170.do_update_old_query_snapshots(queries, lambda r: None, dry_run=True, debug=False)
+
+        self.assertEqual(2, len(mail.outbox))
+        for message in mail.outbox:
+            self.assertNotIn(self.IPP, message.body)
+            self.assertNotIn(self.IPP, message.alternatives[0][0])
+            self.assertIn("Traceback", message.body)
+
+    def test_debug_mode_saves_queries_before_and_after(self):
+        query = {"version": "v1.6.4", "_type": "resource", "resourceType": "Observation", "fhirFilter": "code=123&encounter.status=finished"}
+
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(query_request_updater_module.tempfile, "mkdtemp", return_value=directory):
+                updater_v170.do_update_old_query_snapshots([Request(json.dumps(query))], lambda r: None, dry_run=True, debug=True)
+            before = json.loads(Path(directory, "before").read_text())
+            after = json.loads(Path(directory, "after").read_text())
+
+        self.assertEqual([query], before)
+        self.assertEqual([{**query, "version": "v1.7.0", "fhirFilter": "code=123"}], after)
+
+    def test_debug_files_are_not_written_by_default(self):
+        with (
+            patch.object(query_request_updater_module.RequestQuerySnapshot.objects, "all", return_value=[]),
+            patch.object(query_request_updater_module.FhirFilter.objects, "all", return_value=[]),
+            patch.object(query_request_updater_module.tempfile, "mkdtemp") as mkdtemp,
+        ):
+            updater_v170.update_old_query_snapshots()
+            updater_v170.update_old_filters()
+
+        mkdtemp.assert_not_called()
