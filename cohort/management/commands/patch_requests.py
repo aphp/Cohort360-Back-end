@@ -1,25 +1,31 @@
 import importlib
 import re
+from types import ModuleType
 
 from django.core.management.base import BaseCommand, CommandError
 
 from cohort.scripts.query_request_updater import QueryRequestUpdater
 
 
+def import_patch_script(version: str) -> ModuleType:
+    unknown_version = CommandError(f"No patch script for version {version}")
+    if not re.fullmatch(r"v\d+\.\d+\.\d+", version):
+        raise unknown_version
+    module_name = f"cohort.scripts.patch_requests_{version.replace('.', '')}"
+    try:
+        return importlib.import_module(module_name)
+    except ModuleNotFoundError as e:
+        if e.name != module_name:
+            raise
+        raise unknown_version from e
+
+
 def load_updater(version: str) -> QueryRequestUpdater:
-    if re.fullmatch(r"v\d+\.\d+\.\d+", version):
-        module_name = f"cohort.scripts.patch_requests_{version.replace('.', '')}"
-        try:
-            module = importlib.import_module(module_name)
-        except ModuleNotFoundError as e:
-            if e.name != module_name:
-                raise
-        else:
-            for value in vars(module).values():
-                if isinstance(value, QueryRequestUpdater) and value.version_name == version:
-                    if value.previous_version_name is None:
-                        raise CommandError(f"The {version} patch would rewrite the queries of any version, including newer ones")
-                    return value
+    for value in vars(import_patch_script(version)).values():
+        if isinstance(value, QueryRequestUpdater) and value.version_name == version:
+            if value.previous_version_name is None:
+                raise CommandError(f"The {version} patch would rewrite the queries of any version, including newer ones")
+            return value
     raise CommandError(f"No patch script for version {version}")
 
 
