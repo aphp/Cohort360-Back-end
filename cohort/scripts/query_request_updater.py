@@ -210,9 +210,7 @@ class QueryRequestUpdater:
             logger.info("Skipping already updated query")
             return False, False
         elif self.previous_version_name is not None and query_version not in self.previous_version_name:
-            logger.info(
-                f"Won't upgrade a query which is not from previous version (expected: {self.previous_version_name}, actual {self.version_name})"
-            )
+            logger.info(f"Won't upgrade a query which is not from previous version (expected: {self.previous_version_name}, actual {query_version})")
             return False, False
         _type = query.get("_type", None)
         was_upgraded = False

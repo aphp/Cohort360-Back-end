@@ -66,6 +66,22 @@ class TestQueryRequestUpdater(BaseTests):
         self.assertEqual("SomeFilter=SomeValue=WithEquals", updated_filter)
         self.assertFalse(changed)
 
+    def test_skipped_query_log_shows_its_version(self):
+        updater = QueryRequestUpdater(
+            version_name="3",
+            previous_version_name=["2"],
+            filter_mapping={},
+            filter_names_to_skip={},
+            filter_values_mapping={},
+            static_required_filters={},
+            resource_name_mapping={},
+        )
+
+        with self.assertLogs("cohort.scripts.query_request_updater", level="INFO") as logs:
+            updater.process_query({"version": "1", "_type": "request"})
+
+        self.assertIn("(expected: ['2'], actual 1)", logs.output[0])
+
     def test_update_old_filters_does_not_build_request_query_snapshot(self):
         updater = QueryRequestUpdater(
             version_name="2",
