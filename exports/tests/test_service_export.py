@@ -41,6 +41,24 @@ class TestServiceExport(ExportsTests):
         mock_launch_export_task.assert_not_called()
 
     @mock.patch("exports.services.export.launch_export_task.delay")
+    @mock.patch("exporters.exporters.base_exporter.notify_export_failed.delay")
+    def test_failed_cohort_subset_is_named_in_the_failure_reason(self, mock_notify_export_failed_task, mock_launch_export_task):
+        # ref #3907: the admins must know that the Query Executor failed, for which table and why
+        cr = CohortResult.objects.create(
+            is_subset=True,
+            name="failed cohort subset",
+            owner=self.user1,
+            request_job_status=JobStatus.failed,
+            request_job_fail_msg="Spark job failed",
+        )
+        ExportTable.objects.create(export=self.basic_export, name="drug_exposure", cohort_result_subset=cr)
+        export_service.check_all_cohort_subsets_created(export=self.basic_export)
+        self.assertEqual(
+            self.basic_export.request_job_fail_msg,
+            f"[Query Executor - cohort subset creation] Cohort subset `{cr.pk}` for table `drug_exposure` has failed: Spark job failed",
+        )
+
+    @mock.patch("exports.services.export.launch_export_task.delay")
     def test_export_is_not_launched_if_some_cohort_subset_is_pending(self, mock_launch_export_task):
         mock_launch_export_task.return_value = None
         self.basic_export.export_tables.filter(cohort_result_subset__request_job_status=JobStatus.failed.value).delete()

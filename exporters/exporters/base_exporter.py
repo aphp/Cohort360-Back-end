@@ -1,6 +1,7 @@
 import logging
 import time
-from typing import Any, List
+from contextlib import contextmanager
+from typing import Any, Iterator, List
 
 from django.utils import timezone
 from requests import RequestException
@@ -11,7 +12,9 @@ from admin_cohort.types import JobStatus
 from exporters.apis.base import BaseAPI
 from exporters.apis.export_api import ExportAPI
 from exporters.apis.hadoop_api import HadoopAPI
-from exporters.enums import APIJobType, status_mapper
+from exporters.enums import APIJobType, ExportThirdPartyStep, LOST_JOB_STATUSES, status_mapper
+from exporters.exceptions import ExportThirdPartyError
+from exporters.job_logs import JobLogs
 from exports.emails import check_email_address
 from exports.models import Export, ExportTable
 from exports.services.rights_checker import rights_checker
@@ -60,20 +63,30 @@ class BaseExporter:
         )
 
     def handle_export(self, export: Export, params: dict | None = None) -> None:
+        """
+        Export flow, each third-party step named in failure reasons (ExportThirdPartyStep):
+          0. cohort subsets, when a table is filtered (Query Executor): done beforehand by the exports app,
+             which launches this task once they are all created (ExportService.check_all_cohort_subsets_created)
+          1. Hive only (HiveExporter.handle_export): create the DB, then give it to the technical user
+          2. launch the DataExporter job
+          3. track the job until it ends
+          4. finalize_export: nothing for CSV/XLSX, for Hive gives the DB to the datalab
+        Any failure marks the export as failed and emails the owner and the admins.
+        """
         self.log_export_task(export.pk, "Sending request to the Export API.")
         start_time = timezone.now()
         try:
             params = {**(params or {}), "overwrite": True}
-            job_id = self.send_export(export=export, params=params)
-            if job_id is None:
-                raise RequestException(f"Got an invalid Job ID: `{job_id}`")
+            with self.name_failures_as(ExportThirdPartyStep.EXPORT_REQUEST):
+                job_id = self.send_export(export=export, params=params)
             export.request_job_status = JobStatus.pending
             export.request_job_id = job_id
             export.save()
             self.log_export_task(export.pk, f"Request sent, job `{job_id}` is now {JobStatus.pending}")
-            self.wait_for_export_job(export)
+            with self.name_failures_as(ExportThirdPartyStep.EXPORT_JOB_TRACKING, job_id=job_id):
+                self.wait_for_export_job(export)
         except RequestException as e:
-            self.mark_export_as_failed(export=export, reason=f"Export terminated with an error: {e}")
+            self.mark_export_as_failed(export=export, reason=str(e))
             return
         export.request_job_duration = str(timezone.now() - start_time)
         export.save()
@@ -85,7 +98,7 @@ class BaseExporter:
         try:
             self.finalize_export(export=export)
         except RequestException as e:
-            self.mark_export_as_failed(export=export, reason=f"Could not finalize export: {e}")
+            self.mark_export_as_failed(export=export, reason=str(e))
             return
         export.files_generated_at = timezone.now()
         export.save()
@@ -162,6 +175,8 @@ class BaseExporter:
 
     def wait_for_job(self, export: Export, job_id: str, job_type: APIJobType) -> JobStatus:
         errors_count = 0
+        last_error = None
+        logs_response: dict = {}
         job_status = JobStatus.pending
         target_api = self.get_api_for_job_type(job_type)
         # tracked as soon as it is known, otherwise a failure before the export job leaves nothing to fetch logs from
@@ -178,12 +193,36 @@ class BaseExporter:
                 self.log_export_task(export.uuid, f"Job `{job_id}` is {job_status}")
                 export.request_job_status = job_status.value
                 export.save()
-            except RequestException:
+            except RequestException as e:
                 errors_count += 1
+                last_error = e
+                self.log_export_task(export.uuid, f"Could not get the status of job `{job_id}`: {e}")
 
+        if not job_status.is_end_state:
+            # the job may still be running: we only lost track of it, say why instead of reporting a misleading `pending`
+            raise RequestException(
+                f"status unknown after {errors_count} attempts: {last_error}",
+                response=getattr(last_error, "response", None),
+            )
         if job_status != JobStatus.finished:
-            raise RequestException(f"Job `{job_id}` ended with status `{job_status}`")
+            # several API statuses map to `failed`: the raw one tells a failed job from a lost one
+            api_status = logs_response.get("task_status")
+            message = f"status {job_status} (API status: {api_status})"
+            if api_status in LOST_JOB_STATUSES:
+                raise RequestException(message)
+            raise RequestException(f"{message}: {JobLogs(logs_response).failure_cause()}")
         return job_status
+
+    @staticmethod
+    @contextmanager
+    def name_failures_as(step: ExportThirdPartyStep, **details: str) -> Iterator[None]:
+        """Names the step of a third-party service failure; the innermost step wins when steps are nested"""
+        try:
+            yield
+        except ExportThirdPartyError:
+            raise
+        except RequestException as e:
+            raise ExportThirdPartyError(step, e, **details) from e
 
     @staticmethod
     def confirm_export_received(export: Export) -> None:

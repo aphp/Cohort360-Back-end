@@ -3,8 +3,9 @@ from unittest import mock
 from django.utils import timezone
 from requests import RequestException
 
+from exporters.exceptions import ExportThirdPartyError
 from exporters.exporters.base_exporter import BaseExporter
-from exporters.enums import APIJobType, ExportTypes
+from exporters.enums import APIJobType, ExportThirdPartyStep, ExportTypes
 from exporters.tests.base_test import ExportersTestBase
 from exports.models import Export, ExportTable
 
@@ -107,6 +108,40 @@ class TestBaseExporter(ExportersTestBase):
         export.refresh_from_db()
         self.assertIsNone(export.files_generated_at)
 
+    @mock.patch.object(BaseExporter, "mark_export_as_failed")
+    @mock.patch.object(BaseExporter, "wait_for_export_job")
+    def test_handle_export_reports_launch_error_in_failure_reason(self, mock_wait, mock_failed):
+        # ref #3907: the export API response must reach the admins' email, with the failing step and service
+        export = self._build_datalab_export(patient_table_name="Patient")
+        launch_error = RequestException("HTTP 502: <html>502 Bad Gateway</html>", response=mock.Mock(status_code=502))
+        with mock.patch.object(self.exporter.export_api, "launch_export", side_effect=launch_error):
+            self.exporter.handle_export(export=export, params={})
+
+        mock_wait.assert_not_called()
+        mock_failed.assert_called_once_with(export=export, reason="[DataExporter - job launch (POST /yaml)] HTTP 502: <html>502 Bad Gateway</html>")
+
+    @mock.patch.object(BaseExporter, "mark_export_as_failed")
+    @mock.patch.object(BaseExporter, "wait_for_export_job", side_effect=RequestException("status failed (API status: FinishedWithError)"))
+    @mock.patch.object(BaseExporter, "send_export", return_value="job-id")
+    def test_handle_export_reports_job_failure_as_a_tracking_step_failure(self, mock_send, mock_wait, mock_failed):
+        export = self._build_datalab_export(patient_table_name="Patient")
+        self.exporter.handle_export(export=export, params={})
+        reason = "[DataExporter - job job-id tracking (GET /task_status)] status failed (API status: FinishedWithError)"
+        mock_failed.assert_called_once_with(export=export, reason=reason)
+
+    def test_the_innermost_export_step_names_the_failure(self):
+        # nested steps: the step closest to the failing call is the most precise one
+        with self.assertRaises(ExportThirdPartyError) as ctx:
+            with self.exporter.name_failures_as(ExportThirdPartyStep.EXPORT_JOB_TRACKING, job_id="job-id"):
+                with self.exporter.name_failures_as(ExportThirdPartyStep.DATALAB_RIGHTS):
+                    raise RequestException("Read timed out")
+        self.assertEqual(ctx.exception.step, ExportThirdPartyStep.DATALAB_RIGHTS)
+
+    def test_export_step_lets_other_errors_through(self):
+        with self.assertRaises(ValueError):
+            with self.exporter.name_failures_as(ExportThirdPartyStep.EXPORT_REQUEST):
+                raise ValueError("not a third-party service failure")
+
     @mock.patch.object(BaseExporter, "confirm_export_succeeded")
     @mock.patch.object(BaseExporter, "finalize_export")
     @mock.patch.object(BaseExporter, "wait_for_export_job")
@@ -189,6 +224,36 @@ class TestBaseExporter(ExportersTestBase):
         export.refresh_from_db()
         self.assertEqual(export.request_job_id, "export-job-id")
         self.assertEqual(export.request_job_type, APIJobType.EXPORT)
+
+    @mock.patch("exporters.exporters.base_exporter.time.sleep")
+    def test_losing_track_of_a_job_reports_the_last_error_instead_of_pending(self, mock_sleep):
+        # ref #3907: after 5 failed status requests the message used to say the job "ended with status `pending`"
+        export = self._build_datalab_export(patient_table_name="Patient")
+        status_errors = [RequestException(f"HTTP 502: attempt {i}") for i in range(1, 6)]
+        with mock.patch.object(self.exporter.export_api, "get_export_logs", side_effect=status_errors) as mock_logs:
+            with self.assertRaises(RequestException) as ctx:
+                self.exporter.wait_for_job(export=export, job_id="export-job-id", job_type=APIJobType.EXPORT)
+        self.assertEqual(mock_logs.call_count, 5)
+        self.assertEqual(str(ctx.exception), "status unknown after 5 attempts: HTTP 502: attempt 5")
+
+    @mock.patch("exporters.exporters.base_exporter.time.sleep")
+    def test_a_failed_job_reports_the_api_status_and_the_cause_found_in_its_logs(self, mock_sleep):
+        # ref #3907: "status failed" alone used to say nothing of why the job failed
+        export = self._build_datalab_export(patient_table_name="Patient")
+        logs = {"task_status": "FinishedWithError", "stdout": 'Exception in thread "main" some.Error: table SOME_TABLE failed', "stderr": ""}
+        with mock.patch.object(self.exporter.export_api, "get_export_logs", return_value=logs):
+            with self.assertRaises(RequestException) as ctx:
+                self.exporter.wait_for_job(export=export, job_id="export-job-id", job_type=APIJobType.EXPORT)
+        self.assertEqual(str(ctx.exception), "status failed (API status: FinishedWithError): table SOME_TABLE failed")
+
+    @mock.patch("exporters.exporters.base_exporter.time.sleep")
+    def test_a_lost_job_reports_the_api_status_without_looking_for_a_cause(self, mock_sleep):
+        # NotFound is mapped to `failed`, yet such jobs were seen running or succeeding afterwards
+        export = self._build_datalab_export(patient_table_name="Patient")
+        with mock.patch.object(self.exporter.export_api, "get_export_logs", return_value={"task_status": "NotFound"}):
+            with self.assertRaises(RequestException) as ctx:
+                self.exporter.wait_for_job(export=export, job_id="export-job-id", job_type=APIJobType.EXPORT)
+        self.assertEqual(str(ctx.exception), "status failed (API status: NotFound)")
 
     def test_no_api_matches_an_unknown_job_type(self):
         with self.assertRaises(ValueError):
