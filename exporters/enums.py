@@ -21,6 +21,20 @@ class ExportTypes(Enum):
         return self.allow_download
 
 
+class ExportStep(Enum):
+    """Steps of an export that call a third-party service, named after the export flow (ref gestion-de-projet#3065)"""
+
+    HIVE_DB_CREATION = ("Hadoop API", "export preparation (Hive DB creation)")
+    TECHNICAL_USER_RIGHTS = ("Hadoop API", "export preparation (rights for the technical user)")
+    EXPORT_REQUEST = ("DataExporter", "export request")
+    EXPORT_JOB_TRACKING = ("DataExporter", "export job tracking")
+    DATALAB_RIGHTS = ("Hadoop API", "export finalization (rights for the datalab)")
+
+    def __init__(self, service: str, label: str):
+        self.service = service
+        self.label = label
+
+
 class APIJobType(StrEnum):
     EXPORT = "export"
     HIVE_DB_CREATE = "hive_db_create"
@@ -53,3 +67,6 @@ status_mapper = {
     APIJobStatus.NotFound.value: JobStatus.failed,
     APIJobStatus.Revoked.value: JobStatus.cancelled,
 }
+
+# mapped to `failed` too, but the service only lost track of the job: it may still be running or even have succeeded
+LOST_JOB_STATUSES = (APIJobStatus.NotFound.value, APIJobStatus.flowerNotAccessible.value)
