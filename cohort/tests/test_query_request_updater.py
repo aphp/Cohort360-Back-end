@@ -1,7 +1,9 @@
 import dataclasses
+import gc
 import json
 import logging
 import tempfile
+import weakref
 from pathlib import Path
 from unittest.mock import patch
 
@@ -477,13 +479,29 @@ class TestPatchRequestsV170(BaseTests):
 
         upgraded = updater_v170.update_old_filters(dry_run=False, debug=False)
 
-        self.assertEqual([biology_filter.uuid], [f.filter_uuid for f in upgraded])
+        self.assertEqual([biology_filter.uuid], [f.uuid for f in upgraded])
         biology_filter.refresh_from_db()
         other_filter.refresh_from_db()
         self.assertEqual("code=123", biology_filter.filter)
         self.assertEqual("v1.7.0", biology_filter.query_version)
         self.assertEqual("code=I10&encounter.status=finished", other_filter.filter)
         self.assertEqual("v1.7.0", other_filter.query_version)
+
+    def test_upgraded_queries_are_not_kept_in_memory(self):
+        query = json.dumps(self.request({"_type": "basicResource", "resourceType": "Observation", "filterFhir": "code=1&encounter.status=finished"}))
+        loaded = []
+
+        def snapshots():
+            for uuid in ("s1", "s2"):
+                snapshot = Snapshot(uuid=uuid, request_id="r1", serialized_query=query)
+                loaded.append(weakref.ref(snapshot))
+                yield snapshot
+
+        upgraded = updater_v170.do_update_old_query_snapshots(snapshots(), lambda r: None, dry_run=True, debug=False)
+        gc.collect()
+
+        self.assertEqual(["s1", "s2"], [u.uuid for u in upgraded])
+        self.assertEqual([None, None], [ref() for ref in loaded])
 
     def test_dry_run_returns_recap_without_saving(self):
         impacted = self.request({"_type": "basicResource", "resourceType": "Observation", "filterFhir": "code=123&encounter.status=finished"})

@@ -37,6 +37,15 @@ class _FilterQuerySnapshot:
         return self.filter_uuid
 
 
+@dataclass
+class _UpgradedQuery:
+    """What the recap needs, without keeping the whole row in memory"""
+
+    uuid: Any
+    request_id: Any
+    deleted: Any
+
+
 def query_content_changed(old: str, new: str) -> bool:
     """A new version number alone is not worth a backup"""
     old_query, new_query = json.loads(old), json.loads(new)
@@ -321,7 +330,7 @@ class QueryRequestUpdater:
         # if the process failed then we don't want to save the changes
         return query.get("version", None) == self.version_name, was_upgraded
 
-    def do_update_old_query_snapshots(self, queries: Iterable[Any], save_query: Callable[[Any], None], dry_run, debug) -> List[Any]:
+    def do_update_old_query_snapshots(self, queries: Iterable[Any], save_query: Callable[[Any], None], dry_run, debug) -> List[_UpgradedQuery]:
         """
         Returns: the queries whose content was actually modified (not only their version number)
         """
@@ -350,7 +359,7 @@ class QueryRequestUpdater:
                 continue
             processed += 1
             if was_upgraded:
-                upgraded_queries.append(rqs)
+                upgraded_queries.append(_UpgradedQuery(query_id, getattr(rqs, "request_id", None), getattr(rqs, "deleted", None)))
                 if debug:
                     logger.info("Updating query %s", query_id)
                     changed_queries.append({"before": rqs.serialized_query, "after": updated_query})
@@ -431,7 +440,7 @@ class QueryRequestUpdater:
         rows.append(separator)
         logger.info("Upgraded recap :\n" + "\n".join(rows))
 
-    def update_old_filters(self, dry_run: bool = True, debug: bool = False) -> List[_FilterQuerySnapshot]:
+    def update_old_filters(self, dry_run: bool = True, debug: bool = False) -> List[_UpgradedQuery]:
         logger.info(f"Will update filters to version {self.version_name}. Dry run : {dry_run}")
         batch = _Batch(
             FhirFilter,
