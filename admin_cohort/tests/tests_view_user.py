@@ -100,8 +100,9 @@ class UserTestsAsAdmin(UserTests):
         self.assertEqual(user_found.username, self.user1.username)
         self.assertEqual(user_found.email, self.user1.email)
 
-    def _get_users(self, filter_active: bool):
-        request = self.factory.get(USERS_URL + ("?with_access=true" if filter_active else ""))
+    def _get_users(self, filter_active: bool, exclude_me: bool = False):
+        params = [p for p, on in (("with_access=true", filter_active), ("exclude_me=true", exclude_me)) if on]
+        request = self.factory.get(USERS_URL + (f"?{'&'.join(params)}" if params else ""))
         force_authenticate(request, self.admin_user)
         response = UserViewSet.as_view({"get": "list"})(request)
         response.render()
@@ -129,6 +130,15 @@ class UserTestsAsAdmin(UserTests):
         response = self._get_users(False)
         users_to_find = [self.user1, self.user2, self.admin_user, self.user3]
         self._check_users(response, users_to_find)
+
+    def test_get_users_without_the_connected_user(self):
+        # With exclude_me, the user who searches is left out of the results
+        response = self._get_users(False, exclude_me=True)
+        self._check_users(response, [self.user1, self.user2, self.user3])
+
+    def test_get_active_users_without_the_connected_user(self):
+        response = self._get_users(True, exclude_me=True)
+        self._check_users(response, [self.user1, self.user2])
 
     def test_create_user_with_password(self):
         data = dict(username="999999", firstname="New", lastname="USER", email="new.user@aphp.fr", password="password")

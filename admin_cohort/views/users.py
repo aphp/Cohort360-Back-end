@@ -64,7 +64,11 @@ class UserViewSet(RequestLogMixin, viewsets.ModelViewSet):
         # todo : to test manual_only
         manual_only = json.loads(self.request.GET.get("manual_only", "false"))
         with_access = json.loads(self.request.GET.get("with_access", "false"))
+        # Suggestions of other people (e.g. the leader of an export's research project) leave out the user who searches
+        exclude_me = json.loads(self.request.GET.get("exclude_me", "false"))
         base_results = super().get_queryset()
+        if exclude_me:
+            base_results = base_results.exclude(pk=self.request.user.pk)
         if manual_only:
             base_results = base_results.filter(profiles__source="Manual")
         if with_access:
