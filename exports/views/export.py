@@ -147,6 +147,9 @@ class ExportViewSet(RequestLogMixin, ExportsBaseViewSet):
     @extend_schema(request=ExportCreateSerializer, responses={status.HTTP_201_CREATED: ExportSerializer})
     @transaction.atomic
     def create(self, request, *args, **kwargs):
+        """
+        Create an export. With the 'internal_research' purpose, the research project (project_details) is required.
+        """
         try:
             export_service.validate_export_data(data=request.data, owner=request.user)
         except ValidationError as ve:
@@ -197,11 +200,16 @@ class ExportViewSet(RequestLogMixin, ExportsBaseViewSet):
             return self._download_error_response(error=e, export_uuid=kwargs.get("uuid"))
 
     @extend_schema(
-        parameters=[OpenApiParameter("cohort", OpenApiTypes.UUID, required=True)],
-        responses={status.HTTP_200_OK: ExportPurposePrefillSerializer, status.HTTP_204_NO_CONTENT: None},
+        parameters=[OpenApiParameter("cohort", OpenApiTypes.UUID, required=True, description="Cohort to export, owned by the user")],
+        responses={status.HTTP_200_OK: ExportPurposePrefillSerializer, status.HTTP_204_NO_CONTENT: None, status.HTTP_404_NOT_FOUND: None},
     )
     @action(detail=False, methods=["get"], url_path="prefill-purpose")
     def prefill_purpose(self, request, *args, **kwargs):
+        """
+        Purpose and research project to prefill the export form with, taken from the user's latest export having a purpose:
+        of this cohort (or of its parent or sub cohorts), or failing that of a cohort of the same request.
+        204 when there is no such export, 404 when the cohort is not found among the user's cohorts.
+        """
         cohort = get_object_or_404(CohortResult, pk=request.query_params.get("cohort"), owner=request.user)
         reference_export = export_service.get_prefill_reference_export(cohort=cohort, user=request.user)
         if reference_export is None:
@@ -215,7 +223,9 @@ class ExportViewSet(RequestLogMixin, ExportsBaseViewSet):
     @action(detail=False, methods=["get"], url_path="purposes-extraction")
     def purposes_extraction(self, request, *args, **kwargs):
         """
-        Extract the purposes and projects declared on CSV and XLSX exports, for all users
+        Extract the purposes and projects declared on CSV and XLSX exports, for all users, as a CSV file.
+        Requires the right to extract export purposes (right_extract_export_purposes) or full admin rights.
+        204 when no export matches.
         """
         query = ExportPurposesExtractionQuerySerializer(data=request.query_params)
         query.is_valid(raise_exception=True)
