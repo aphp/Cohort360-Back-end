@@ -28,6 +28,7 @@ class TestInfraAPI(TestCaseWithDBs):
     @mock.patch("exporters.apis.base.requests")
     def test_get_export_job_status(self, mock_requests):
         mock_response = MagicMock()
+        mock_response.status_code = status.HTTP_200_OK
         mock_response.json.return_value = {"task_status": "FinishedSuccessfully"}
         mock_requests.get.return_value = mock_response
         res = self.hadoop_api.get_export_logs(job_id="123456")
@@ -42,6 +43,7 @@ class TestInfraAPI(TestCaseWithDBs):
     @mock.patch("exporters.apis.base.requests")
     def test_get_db_creation_job_status(self, mock_requests):
         mock_response = MagicMock()
+        mock_response.status_code = status.HTTP_200_OK
         mock_response.json.return_value = {"task_status": "Running"}
         mock_requests.get.return_value = mock_response
         res = self.hadoop_api.get_export_logs(
@@ -58,6 +60,7 @@ class TestInfraAPI(TestCaseWithDBs):
     @mock.patch("exporters.apis.hadoop_api.requests")
     def test_create_db(self, mock_requests):
         mock_response = MagicMock()
+        mock_response.status_code = status.HTTP_200_OK
         mock_response.json.return_value = {"task_id": "123456"}
         mock_requests.post.return_value = mock_response
         task_id = self.hadoop_api.create_db(name="some_db_name", location="/dir1/dir2")
@@ -87,7 +90,54 @@ class TestInfraAPI(TestCaseWithDBs):
     def test_error_change_db_ownership(self, mock_requests):
         mock_response = MagicMock()
         mock_response.status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+        mock_response.text = "Internal Server Error"
         mock_response.json.return_value = {"status": "error", "ret_code": 1}
         mock_requests.post.return_value = mock_response
-        with self.assertRaises(RequestException):
+        with self.assertRaises(RequestException) as ctx:
             self.hadoop_api.change_db_ownership(location="/dir1/dir2", db_user="future_owner")
+        # ref #3907: the status code used to be missing from the message
+        self.assertEqual(str(ctx.exception), "HTTP 500: Internal Server Error")
+        self.assertIs(ctx.exception.response, mock_response)
+
+    @mock.patch("exporters.apis.hadoop_api.requests")
+    def test_change_db_ownership_reports_a_failure_the_api_answered_with(self, mock_requests):
+        mock_response = MagicMock()
+        mock_response.status_code = status.HTTP_200_OK
+        mock_response.json.return_value = {"status": "error", "ret_code": 1, "err": "chown: invalid user"}
+        mock_requests.post.return_value = mock_response
+        with self.assertRaises(RequestException) as ctx:
+            self.hadoop_api.change_db_ownership(location="/dir1/dir2", db_user="future_owner")
+        self.assertIn("chown: invalid user", str(ctx.exception))
+
+    @mock.patch("exporters.apis.hadoop_api.requests")
+    def test_change_db_ownership_raises_when_redirected_to_an_html_maintenance_page(self, mock_requests):
+        mock_response = MagicMock()
+        mock_response.status_code = status.HTTP_200_OK
+        mock_response.text = "<html>Service en maintenance</html>"
+        mock_response.json.side_effect = ValueError("Expecting value: line 1 column 1 (char 0)")
+        mock_requests.post.return_value = mock_response
+        with self.assertRaises(RequestException) as ctx:
+            self.hadoop_api.change_db_ownership(location="/dir1/dir2", db_user="future_owner")
+        self.assertEqual(str(ctx.exception), "HTTP 200: <html>Service en maintenance</html>")
+
+    @mock.patch("exporters.apis.hadoop_api.requests")
+    def test_create_db_raises_when_the_proxy_answers_with_an_html_error_page(self, mock_requests):
+        # ref #3907: the job ID used to be read from any answer, even an error page
+        mock_response = MagicMock()
+        mock_response.status_code = status.HTTP_502_BAD_GATEWAY
+        mock_response.text = "<html>502 Bad Gateway</html>"
+        mock_requests.post.return_value = mock_response
+        with self.assertRaises(RequestException) as ctx:
+            self.hadoop_api.create_db(name="some_db_name", location="/dir1/dir2")
+        self.assertEqual(str(ctx.exception), "HTTP 502: <html>502 Bad Gateway</html>")
+
+    @mock.patch("exporters.apis.hadoop_api.requests")
+    def test_create_db_raises_instead_of_returning_no_job_id(self, mock_requests):
+        mock_response = MagicMock()
+        mock_response.status_code = status.HTTP_200_OK
+        mock_response.text = '{"status": "error"}'
+        mock_response.json.return_value = {"status": "error"}
+        mock_requests.post.return_value = mock_response
+        with self.assertRaises(RequestException) as ctx:
+            self.hadoop_api.create_db(name="some_db_name", location="/dir1/dir2")
+        self.assertEqual(str(ctx.exception), 'no job ID in the response: HTTP 200: {"status": "error"}')

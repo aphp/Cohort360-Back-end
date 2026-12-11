@@ -8,7 +8,7 @@ from admin_cohort.types import JobStatus
 from cohort.models import CohortResult
 from exports.models import Export, Datalab
 from exporters.exporters.base_exporter import BaseExporter
-from exporters.enums import ExportTypes, APIJobType
+from exporters.enums import ExportTypes, APIJobType, ExportThirdPartyStep
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +60,7 @@ class HiveExporter(BaseExporter):
             logger.info(f"Export[{export.pk}] Database preparation completed successfully")
         except RequestException as e:
             logger.error(f"Export[{export.pk}] Failed to prepare database: {e}")
-            self.mark_export_as_failed(export=export, reason=f"Error while preparing DB for export: {e}")
+            self.mark_export_as_failed(export=export, reason=str(e))
         else:
             params = params or {"output": {"type": self.type, "databaseName": export.target_name}}
             logger.info(f"Export[{export.pk}] Calling parent handle_export with params: {params}")
@@ -75,9 +75,11 @@ class HiveExporter(BaseExporter):
 
     def prepare_db(self, export: Export) -> None:
         logger.info(f"Export[{export.pk}] prepare_db: Creating database")
-        self.create_db(export=export)
+        with self.name_failures_as(ExportThirdPartyStep.HIVE_DB_CREATION):
+            self.create_db(export=export)
         logger.info(f"Export[{export.pk}] prepare_db: Changing database ownership to user '{self.user}'")
-        self.change_db_ownership(export=export, db_user=self.user)
+        with self.name_failures_as(ExportThirdPartyStep.TECHNICAL_USER_RIGHTS):
+            self.change_db_ownership(export=export, db_user=self.user)
         logger.info(f"Export[{export.pk}] prepare_db: Database preparation steps completed")
 
     @staticmethod
@@ -108,12 +110,15 @@ class HiveExporter(BaseExporter):
             self.hadoop_api.change_db_ownership(location=self.get_db_location(export=export), db_user=db_user)
             self.log_export_task(export.pk, f"`{db_user}` granted rights on DB `{export.target_name}`")
         except RequestException as e:
-            raise RequestException(f"Error granting `{db_user}` rights on DB `{export.target_name}` - {e}")
+            # re-raised as is: the caller names the step
+            logger.exception(f"Export[{export.pk}] Error granting `{db_user}` rights on DB `{export.target_name}` - {e}")
+            raise
 
     def conclude_export(self, export: Export) -> None:
         # Transfers ownership of the exported DB files to the datalab's unix account. Any failure
         # propagates so the caller (finalize_export -> base handle_export) marks the export as failed
         # instead of leaving the files owned by the technical Hive user and unreadable by the datalab.
         db_user = export.datalab.name
-        self.change_db_ownership(export=export, db_user=db_user)
+        with self.name_failures_as(ExportThirdPartyStep.DATALAB_RIGHTS):
+            self.change_db_ownership(export=export, db_user=db_user)
         self.log_export_task(export.pk, f"Export concluded: DB '{export.target_name}' attributed to {db_user}.")

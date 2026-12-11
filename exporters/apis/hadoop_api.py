@@ -19,16 +19,20 @@ class HadoopAPI(BaseAPI):
     def create_db(self, name: str, location: str) -> str:
         params = {"name": name, "location": location, "if_not_exists": True}
         response = self.query_hadoop(endpoint=self.create_db_endpoint, params=params)
-        return response.json().get("task_id")
+        return self.read_job_id(response)
 
     def change_db_ownership(self, location: str, db_user: str) -> None:
         params = {"location": location, "uid": db_user, "gid": "hdfs", "recursive": True}
         response = self.query_hadoop(endpoint=self.alter_db_endpoint, params=params)
         if not status.is_success(response.status_code):
-            raise RequestException(response.text)
-        response = response.json()
-        if response.get("status") != "success" or response.get("ret_code") != 0:
-            raise RequestException(f"Granting rights did not succeed: {response.get('err')}")
+            raise RequestException(self.describe_error_response(response), response=response)
+        try:
+            result = response.json()
+        except ValueError as e:
+            raise RequestException(self.describe_error_response(response), response=response) from e
+        if result.get("status") != "success" or result.get("ret_code") != 0:
+            # HTTP 200, but the API reports that the command failed (e.g. "chown: invalid user")
+            raise RequestException(f"Granting rights did not succeed: {result.get('err')}", response=response)
 
     def query_hadoop(self, endpoint: str, params: dict) -> Response:
         return requests.post(
