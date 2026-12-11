@@ -6,7 +6,7 @@ from django.http import Http404
 from django.utils import timezone
 from django.conf import settings
 from django_filters import rest_framework as filters, OrderingFilter
-from drf_spectacular.utils import extend_schema, extend_schema_view
+from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -41,7 +41,17 @@ extended_schema = extend_schema(tags=["Users"])
 
 
 @extend_schema_view(
-    list=extended_schema,
+    list=extend_schema(
+        tags=["Users"],
+        parameters=[
+            OpenApiParameter(
+                name="exclude_me",
+                type=bool,
+                default=False,
+                description="Exclut l'utilisateur connecté des résultats (ex. suggestions du porteur de projet d'un export)",
+            )
+        ],
+    ),
     retrieve=extended_schema,
     create=extended_schema,
     partial_update=extended_schema,
@@ -64,7 +74,11 @@ class UserViewSet(RequestLogMixin, viewsets.ModelViewSet):
         # todo : to test manual_only
         manual_only = json.loads(self.request.GET.get("manual_only", "false"))
         with_access = json.loads(self.request.GET.get("with_access", "false"))
+        # Suggestions of other people (e.g. the leader of an export's research project) leave out the user who searches
+        exclude_me = json.loads(self.request.GET.get("exclude_me", "false"))
         base_results = super().get_queryset()
+        if exclude_me:
+            base_results = base_results.exclude(pk=self.request.user.pk)
         if manual_only:
             base_results = base_results.filter(profiles__source="Manual")
         if with_access:
