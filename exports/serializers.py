@@ -1,6 +1,7 @@
 import re
 from datetime import datetime
 
+from drf_spectacular.utils import OpenApiExample, extend_schema_serializer
 from rest_framework import serializers
 
 from cohort.models import CohortResult
@@ -79,13 +80,30 @@ class PartialDateField(serializers.CharField):
 
 
 class ExportProjectDetailsSerializer(serializers.ModelSerializer):
-    start_date = PartialDateField()
-    end_date = PartialDateField()
-    execution_condition_details = serializers.CharField(max_length=255, required=False, allow_null=True, allow_blank=True)
+    start_date = PartialDateField(help_text="Project start date: YYYY, YYYY-MM or YYYY-MM-DD")
+    end_date = PartialDateField(
+        help_text="Project end date: YYYY, YYYY-MM or YYYY-MM-DD. Not earlier than the start date, "
+        "compared at the precision of the less precise date (2026-03 to 2026 is valid, 2026-03 to 2025 is not)"
+    )
+    execution_condition_details = serializers.CharField(
+        max_length=255,
+        required=False,
+        allow_null=True,
+        allow_blank=True,
+        help_text="Free text details, required with the 'clinical_research_support' and 'other' execution conditions "
+        "and not allowed with the others. An empty string counts as no details",
+    )
 
     class Meta:
         model = ExportProjectDetails
         fields = ["title", "project_leader", "start_date", "end_date", "description", "execution_condition", "execution_condition_details"]
+        extra_kwargs = {
+            "title": {"help_text": "Project title, acronym or identifier. 3 to 255 characters, leading and trailing spaces trimmed"},
+            "project_leader": {
+                "help_text": "Free text name of the person leading the project, not necessarily the user who runs the export. "
+                "3 to 255 characters, leading and trailing spaces trimmed"
+            },
+        }
 
     def validate(self, attrs):
         # Compare at the precision of the less precise date: 2026-03 to 2026 is valid, 2026-03 to 2025 is not
@@ -108,7 +126,11 @@ class ExportProjectDetailsSerializer(serializers.ModelSerializer):
 
 class ExportSerializer(serializers.ModelSerializer):
     export_tables = ExportTableSerializer(many=True, required=False)
-    project_details = ExportProjectDetailsSerializer(required=False, allow_null=True)
+    project_details = ExportProjectDetailsSerializer(
+        required=False,
+        allow_null=True,
+        help_text="Research project behind the export: required when the purpose is 'internal_research', not allowed with any other purpose",
+    )
 
     class Meta:
         model = Export
@@ -127,6 +149,7 @@ class ExportSerializer(serializers.ModelSerializer):
             "purpose",
             "project_details",
         ]
+        extra_kwargs = {"purpose": {"help_text": "Export purpose. 'internal_research' requires the research project (project_details)"}}
 
     def validate(self, attrs):
         is_internal_research = attrs.get("purpose") == ExportPurpose.INTERNAL_RESEARCH.value
@@ -145,12 +168,35 @@ class ExportSerializer(serializers.ModelSerializer):
         return export
 
 
+@extend_schema_serializer(
+    examples=[
+        OpenApiExample(
+            "Internal research",
+            value={
+                "purpose": "internal_research",
+                "project_details": {
+                    "title": "PROJECT-X",
+                    "project_leader": "Project leader",
+                    "start_date": "2026-03",
+                    "end_date": "2027",
+                    "description": "Description of the research",
+                    "execution_condition": "clinical_research_support",
+                    "execution_condition_details": "Name of the clinical research project",
+                },
+            },
+        ),
+        OpenApiExample("Other purpose", value={"purpose": "care_support", "project_details": None}),
+    ]
+)
 class ExportPurposePrefillSerializer(serializers.ModelSerializer):
-    project_details = ExportProjectDetailsSerializer(read_only=True, allow_null=True)
+    project_details = ExportProjectDetailsSerializer(
+        read_only=True, allow_null=True, help_text="Research project of the reference export, null when its purpose is not internal research"
+    )
 
     class Meta:
         model = Export
         fields = ["purpose", "project_details"]
+        extra_kwargs = {"purpose": {"help_text": "Purpose of the reference export"}}
 
 
 class ExportPurposesExtractionQuerySerializer(serializers.Serializer):
@@ -193,7 +239,11 @@ class ExportTableSerializerCreate(serializers.ModelSerializer):
 
 class ExportCreateSerializer(serializers.ModelSerializer):
     export_tables = ExportTableSerializerCreate(many=True)
-    project_details = ExportProjectDetailsSerializer(required=False, allow_null=True)
+    project_details = ExportProjectDetailsSerializer(
+        required=False,
+        allow_null=True,
+        help_text="Research project behind the export: required when the purpose is 'internal_research', not allowed with any other purpose",
+    )
 
     class Meta:
         model = Export
@@ -208,6 +258,7 @@ class ExportCreateSerializer(serializers.ModelSerializer):
             "group_tables",
             "export_tables",
         ]
+        extra_kwargs = {"purpose": {"help_text": "Export purpose. 'internal_research' requires the research project (project_details)"}}
 
 
 class ExportsListSerializer(serializers.ModelSerializer):
