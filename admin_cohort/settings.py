@@ -124,6 +124,7 @@ INSTALLED_APPS = [
     "channels",
     "django_celery_beat",
     "admin_cohort",
+    "feature_flags",
     "django_prometheus",
 ] + INCLUDED_APPS
 
