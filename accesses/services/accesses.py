@@ -57,6 +57,9 @@ class AccessesService:
     def user_can_read_logs(self, user: User) -> bool:
         return self.user_has_right(user=user, right="right_read_logs")
 
+    def user_can_manage_feature_flags(self, user: User) -> bool:
+        return self.user_has_right(user=user, right="right_manage_feature_flags")
+
     def user_can_extract_export_purposes(self, user: User) -> bool:
         return any(
             access.role is not None and (access.role.right_full_admin or access.role.right_extract_export_purposes)

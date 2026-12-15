@@ -2,6 +2,8 @@
 classDiagram
 class Full_Admin {
   right_full_admin
+  right_read_logs
+  right_manage_feature_flags
 }
 class Unlimited_Data_Reader {
   right_search_patients_unlimited
@@ -55,6 +57,10 @@ Administrator_Of_Patient_Data_Readers --> Users
 This is a **Super User** role. It allows managing/reading everything, including managing all kind of accesses.  
 This role has the following right enabled:  
 - *right_full_admin*  
+
+It is also the only role allowed to assign a role having one of the following rights:  
+- *right_read_logs*: read the logs of the API requests
+- *right_manage_feature_flags*: manage the feature flags of Cohort360 from the Portail Admin (enabled on the Full_Admin roles by migration)
 
 > ⚠️  Only **one** Full Admin role is expected to be configured.
 
@@ -120,7 +126,7 @@ The rules of managing role are defined according to the following dependencies:
 
   | If a Role has one of these rights                                                                                                                                                                                                                                                   | Managing it requires a Role having one of these rights                                                                                                                                                                     |
   |-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-  | right_full_admin OR <br/> right_search_patients_unlimited OR <br/> right_manage_admin_accesses_same_level OR <br/>right_manage_admin_accesses_inferior_levels                                                                                                                       | right_full_admin                                                                                                                                                                                                           |
+  | right_full_admin OR <br/> right_search_patients_unlimited OR <br/> right_manage_admin_accesses_same_level OR <br/>right_manage_admin_accesses_inferior_levels OR <br/> right_read_logs OR <br/> right_manage_feature_flags                                                                                                                   | right_full_admin                                                                                                                                                                                                           |
   | right_manage_users OR <br/> right_manage_data_accesses_same_level OR <br/> right_manage_data_accesses_inferior_levels OR <br/> right_manage_datalabs OR <br/> right_read_datalabs                                                         | right_full_admin  OR <br/> right_manage_admin_accesses_same_level OR <br/> right_manage_admin_accesses_inferior_levels                                                                                                     |
   | right_read_patient_nominative OR <br/> right_read_patient_pseudonymized OR <br/> right_search_patients_by_ipp OR <br/> right_search_opposed_patients OR <br/> right_export_csv_xlsx_nominative OR <br/> right_export_jupyter_nominative OR <br/> right_export_jupyter_pseudonymized OR <br/> right_extract_export_purposes | right_full_admin  OR <br/> right_manage_admin_accesses_same_level OR <br/> right_manage_admin_accesses_inferior_levels  OR <br/> right_manage_data_accesses_same_level OR <br/> right_manage_data_accesses_inferior_levels |
 
