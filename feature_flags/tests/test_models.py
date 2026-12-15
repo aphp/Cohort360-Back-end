@@ -1,7 +1,8 @@
 from django.db import IntegrityError, transaction
+from django.db.models import ProtectedError
 
 from admin_cohort.tests.tests_tools import TestCaseWithDBs, new_random_user
-from feature_flags.models import Audience, FeatureFlag, FeatureFlagUser
+from feature_flags.models import Audience, FeatureFlag, FeatureFlagHistory, FeatureFlagUser, HistoryAction
 
 
 class FeatureFlagTests(TestCaseWithDBs):
@@ -22,6 +23,11 @@ class FeatureFlagTests(TestCaseWithDBs):
         self.flag.delete()
         self.assertFalse(FeatureFlag.objects.filter(key="SOME_FEATURE").exists())
         self.assertTrue(FeatureFlag.objects.all(even_deleted=True).filter(key="SOME_FEATURE").exists())
+
+    def test_flag_with_history_cannot_be_really_deleted(self):
+        FeatureFlagHistory.objects.create(flag=self.flag, action=HistoryAction.ENABLED, author=new_random_user())
+        with self.assertRaises(ProtectedError):
+            FeatureFlag.objects.all(even_deleted=True).filter(pk=self.flag.pk).delete()
 
 
 class FeatureFlagUserTests(TestCaseWithDBs):
