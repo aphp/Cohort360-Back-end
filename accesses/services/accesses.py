@@ -46,12 +46,16 @@ class AccessesService:
             return True
         return any(access.role is not None and access.role.right_full_admin for access in self.get_user_valid_accesses(user))
 
-    def user_can_read_logs(self, user: User) -> bool:
+    def user_has_right(self, user: User, right: str) -> bool:
+        """Full admin (also through Port'Hab), or the right on one of the user's valid accesses"""
         if "right_full_admin" in porthab_rights(user):
             return True
         return any(
-            access.role is not None and (access.role.right_full_admin or access.role.right_read_logs) for access in self.get_user_valid_accesses(user)
+            access.role is not None and (access.role.right_full_admin or getattr(access.role, right)) for access in self.get_user_valid_accesses(user)
         )
+
+    def user_can_read_logs(self, user: User) -> bool:
+        return self.user_has_right(user=user, right="right_read_logs")
 
     def user_can_extract_export_purposes(self, user: User) -> bool:
         return any(
