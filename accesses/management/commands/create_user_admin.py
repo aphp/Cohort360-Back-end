@@ -73,6 +73,7 @@ class Command(BaseCommand):
             "right_search_patients_by_ipp": True,
             "right_search_patients_unlimited": True,
             "right_search_opposed_patients": True,
+            "right_read_logs": True,
         }
 
         role = Role.objects.filter(id=role_id).first()

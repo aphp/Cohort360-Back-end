@@ -15,12 +15,14 @@ ROLES_HELP_TEXT = {
     "right_read_patient_pseudonymized": "Lire les données patient sous forme pseudonymisée sur son périmètre et ses sous-périmètres",
     "right_search_patients_by_ipp": "Utiliser une liste d'IPP comme critère d'une requête Cohort.",
     "right_search_opposed_patients": "Détermine le droit de chercher les patients opposés à l'utilisation de leurs données pour la recherche",
+    "right_search_patients_unlimited": "Chercher les patients sans limite de périmètre (PP)",
     "right_export_jupyter_nominative": "Exporter ses cohortes de patients sous forme nominative vers un environnement Jupyter.",
     "right_export_jupyter_pseudonymized": "Exporter ses cohortes de patients sous forme pseudonymisée vers un environnement Jupyter.",
     "right_export_csv_xlsx_nominative": "Demander à exporter ses cohortes de patients sous forme nominative en format CSV/Excel.",
     "right_extract_export_purposes": "Extraire les motivations des exports locaux.",
     "right_manage_datalabs": "Gérer les environnements de travail",
     "right_read_datalabs": "Consulter la liste des environnements de travail",
+    "right_read_logs": "Consulter les logs",
 }
 
 
