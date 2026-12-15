@@ -74,6 +74,7 @@ class Command(BaseCommand):
             "right_search_patients_unlimited": True,
             "right_search_opposed_patients": True,
             "right_read_logs": True,
+            "right_manage_feature_flags": True,
         }
 
         role = Role.objects.filter(id=role_id).first()

@@ -23,3 +23,30 @@ class CanUserManageAccessTests(AccessesAppTestsBase):
         for perimeter, can_manage in ((self.p1, True), (self.p0, False)):
             target_access = {"role": role_purposes_extractor, "perimeter": perimeter}
             self.assertEqual(accesses_service.can_user_manage_access(user=user_admin_accesses_manager_on_p1, target_access=target_access), can_manage)
+
+
+class CanUserManageFeatureFlagsTests(AccessesAppTestsBase):
+    def test_user_with_the_right_can_manage_feature_flags(self):
+        role = Role.objects.create(name="FEATURE FLAGS MANAGER", right_manage_feature_flags=True)
+        self.create_new_access_for_user(profile=self.profile_y, role=role, perimeter=self.aphp)
+        self.assertTrue(accesses_service.user_can_manage_feature_flags(self.user_y))
+
+    def test_full_admin_can_manage_feature_flags(self):
+        role = Role.objects.create(name="ADMIN ONLY", right_full_admin=True)
+        self.create_new_access_for_user(profile=self.profile_y, role=role, perimeter=self.aphp)
+        self.assertTrue(accesses_service.user_can_manage_feature_flags(self.user_y))
+
+    def test_porthab_full_admin_can_manage_feature_flags(self):
+        self.user_y.porthab_rights = frozenset({"right_full_admin"})
+        self.assertTrue(accesses_service.user_can_manage_feature_flags(self.user_y))
+
+    def test_user_without_the_right_cannot_manage_feature_flags(self):
+        self.create_new_access_for_user(profile=self.profile_y, role=self.role_admin_accesses_manager, perimeter=self.aphp)
+        self.assertFalse(accesses_service.user_can_manage_feature_flags(self.user_y))
+
+    def test_only_a_full_admin_can_grant_the_right(self):
+        # Managing feature flags changes Cohort360 for every user: an accesses manager must not be able to grant it
+        role = Role.objects.create(name="FEATURE FLAGS MANAGER", right_manage_feature_flags=True)
+        self.create_new_access_for_user(profile=self.profile_y, role=self.role_admin_accesses_manager, perimeter=self.aphp)
+        target_access = {"role": role, "perimeter": self.aphp}
+        self.assertFalse(accesses_service.can_user_manage_access(user=self.user_y, target_access=target_access))
