@@ -60,3 +60,18 @@ class TestExportDownloader(ExportsTests):
         self.export1.save()
         with self.assertRaises(FilesNoLongerAvailable):
             self.export_downloader.download(self.export1)
+
+    def test_download_old_export_with_regenerated_files(self):
+        # ref #3896: a retried export is downloadable for 7 days after its files were regenerated
+        self.export1.created_at = timezone.now() - timedelta(days=settings.DAYS_TO_KEEP_EXPORTED_FILES + 1)
+        self.export1.files_generated_at = timezone.now()
+        self.export1.save()
+        self.mock_storage_provider.get_file_size.return_value = 11111
+        file_size, _ = self.export_downloader.check_downloadable(self.export1)
+        self.assertEqual(file_size, 11111)
+
+    def test_error_download_expired_regenerated_files(self):
+        self.export1.files_generated_at = timezone.now() - timedelta(days=settings.DAYS_TO_KEEP_EXPORTED_FILES + 1)
+        self.export1.save()
+        with self.assertRaises(FilesNoLongerAvailable):
+            self.export_downloader.download(self.export1)

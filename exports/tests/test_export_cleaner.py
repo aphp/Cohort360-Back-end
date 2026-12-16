@@ -56,3 +56,23 @@ class TestExportCleaner(ExportsTests):
         mock_push_notification.assert_not_called()
         self.export1.refresh_from_db()
         self.assertIsNone(self.export1.clean_datetime)
+
+    @mock.patch("exports.services.export_operators.push_email_notification")
+    def test_keep_old_export_with_recently_regenerated_files(self, mock_push_notification: MagicMock):
+        # ref #3896: a retry regenerates the files of an old export, they get a new 7-day window
+        self.update_export_insert_datetime()
+        self.export1.files_generated_at = timezone.now()
+        self.export1.save()
+        self.export_cleaner.delete_exported_files()
+        self.mock_storage_provider.delete_file.assert_not_called()
+        self.export1.refresh_from_db()
+        self.assertIsNone(self.export1.clean_datetime)
+
+    @mock.patch("exports.services.export_operators.push_email_notification")
+    def test_delete_regenerated_files_once_expired(self, mock_push_notification: MagicMock):
+        self.export1.files_generated_at = timezone.now() - timedelta(days=settings.DAYS_TO_KEEP_EXPORTED_FILES)
+        self.export1.save()
+        self.export_cleaner.delete_exported_files()
+        self.mock_storage_provider.delete_file.assert_called_once()
+        self.export1.refresh_from_db()
+        self.assertIsNotNone(self.export1.clean_datetime)

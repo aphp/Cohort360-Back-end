@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Optional
 
 from django.db import models
@@ -12,7 +12,6 @@ from exports.models import ExportsBaseModel, Datalab
 from exports.apps import ExportsConfig
 
 OUTPUT_FORMATS = [(t.value, t.value) for t in ExportsConfig.ExportTypes]
-EXPORT_PURPOSES = [(p.value, p.value) for p in ExportPurpose]
 
 
 class Export(ExportsBaseModel, JobModel):
@@ -28,8 +27,10 @@ class Export(ExportsBaseModel, JobModel):
     shift_dates = models.BooleanField(null=False, default=False)
     group_tables = models.BooleanField(null=False, default=False)
     motivation = models.TextField(null=True, blank=True)
-    purpose = models.CharField(null=True, choices=EXPORT_PURPOSES, max_length=30)
+    purpose = models.CharField(null=True, choices=ExportPurpose.choices, max_length=30)
     clean_datetime = models.DateTimeField(null=True)
+    # last time the export files were produced: a retry regenerates them without changing created_at
+    files_generated_at = models.DateTimeField(null=True)
     retried = models.BooleanField(null=False, default=False)
     request_job_type = models.TextField(blank=True)
 
@@ -46,5 +47,9 @@ class Export(ExportsBaseModel, JobModel):
     def target_datalab(self) -> Optional[str]:
         return self.datalab and self.datalab.name or None
 
+    @property
+    def files_date(self) -> datetime:
+        return self.files_generated_at or self.created_at
+
     def available_for_download(self) -> bool:
-        return self.created_at + timedelta(days=settings.DAYS_TO_KEEP_EXPORTED_FILES) > timezone.now()
+        return self.files_date + timedelta(days=settings.DAYS_TO_KEEP_EXPORTED_FILES) > timezone.now()

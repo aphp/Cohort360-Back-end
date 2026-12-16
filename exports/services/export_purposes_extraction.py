@@ -29,6 +29,9 @@ COLUMNS = [
     "Date de début du projet",
     "Date de fin du projet",
     "Condition d'exécution",
+    # Columns added after #3645 go last, so that the order it set is kept
+    "Précision de la condition d'exécution",
+    "Description de la recherche",
 ]
 
 # Same labels as the transfer requests list of the Admin Portal
@@ -47,13 +50,11 @@ PURPOSE_LABELS = {
     ExportPurpose.CARE_SUPPORT.value: "Appui au soin",
     ExportPurpose.ACTIVITY_MANAGEMENT.value: "Pilotage de l'activité",
     ExportPurpose.INTERNAL_RESEARCH.value: "Recherche interne",
-    ExportPurpose.MULTICENTER_RESEARCH.value: "Recherche multicentrique",
 }
 
 # Datetimes are stored in UTC, but the file is read by users in France: dates and date bounds use the Paris time
 USERS_TIMEZONE = ZoneInfo("Europe/Paris")
 VALUES_SEPARATOR = " | "
-DATE_FORMAT = "%d/%m/%Y"
 DATETIME_FORMAT = "%d/%m/%Y %H:%M"
 
 
@@ -92,8 +93,9 @@ class ExportPurposesExtractionService:
         return {user_id: list(names) for user_id, names in names_by_user.items()}
 
     @staticmethod
-    def format_date(value: Optional[date]) -> str:
-        return value.strftime(DATE_FORMAT) if value else ""
+    def format_partial_date(value: str) -> str:
+        # Partial ISO date shown in the French order, at the precision entered: 2026-03 -> 03/2026
+        return "/".join(reversed(value.split("-")))
 
     def build_row(self, export: Export, profiles_and_perimeters: List[tuple]) -> List[str]:
         owner = export.owner
@@ -117,10 +119,13 @@ class ExportPurposesExtractionService:
             details.project_leader if details else "",
             # Protocol: not collected yet
             "",
-            self.format_date(details.start_date) if details else "",
-            self.format_date(details.end_date) if details else "",
-            # Execution condition: not collected yet
-            "",
+            self.format_partial_date(details.start_date) if details else "",
+            self.format_partial_date(details.end_date) if details else "",
+            # Label shown to the user, not the stored code. Empty on details saved before the condition was collected
+            details.get_execution_condition_display() if details else "",
+            # Only given with the conditions that need details, none otherwise
+            (details.execution_condition_details or "") if details else "",
+            details.description if details else "",
         ]
 
     def build_rows(self, exports: QuerySet) -> Iterator[List[str]]:

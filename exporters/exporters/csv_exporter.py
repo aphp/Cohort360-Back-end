@@ -17,7 +17,9 @@ class CSVExporter(BaseExporter):
     @staticmethod
     def get_source_cohorts(export_data: dict, **kwargs) -> List[str]:
         source_cohorts_ids = [t.get("cohort_result_source") for t in export_data.get("export_tables", []) if t.get("cohort_result_source")]
-        if len(set(source_cohorts_ids)) != 1:
+        if not source_cohorts_ids:
+            raise ValueError("No source cohort provided in export tables")
+        if len(set(source_cohorts_ids)) > 1:
             raise ValueError("All export tables must have the same source cohort")
         source_cohort_id = source_cohorts_ids[0]
         if not CohortResult.objects.filter(Q(pk=source_cohort_id) & Q(owner=kwargs.get("owner"))).exists():

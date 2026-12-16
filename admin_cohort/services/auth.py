@@ -15,7 +15,7 @@ from django.conf import settings
 from django.contrib.auth import authenticate
 from django.utils import timezone
 from django.utils.module_loading import import_string
-from jwt import InvalidTokenError
+from jwt import ExpiredSignatureError, InvalidTokenError
 from jwt.algorithms import RSAAlgorithm
 from jwt.types import Options
 from requests import RequestException
@@ -286,17 +286,23 @@ class JWTAuth(Auth):
         authentication_hooks = AdminCohortConfig.HOOKS.get("USER_AUTHENTICATION", [])
         if not authentication_hooks:
             raise NoAuthenticationHookDefined()
+        some_service_answered = False
         for auth_hook in authentication_hooks:
             try:
                 auth_hook = import_string(auth_hook)
                 authenticated = auth_hook(username=username, password=password)
                 if authenticated:
                     return True
+                some_service_answered = True
             except ImportError as e:
                 logger.exception(f"[Authentication] hook improperly configured: {str(e)}")
             except APIException:
                 continue
-        logger.error("[Authentication] All external services failed. Review defined hooks or remove them")
+        if some_service_answered:
+            # credentials refused (e.g. wrong password): expected, not worth an ERROR log (and a mail to admins)
+            logger.info(f"[Authentication] Invalid credentials for user `{username}`")
+        else:
+            logger.error("[Authentication] All external services failed. Review defined hooks or remove them")
         return False
 
     @staticmethod
@@ -400,6 +406,10 @@ class AuthService:
             for post_auth_hook in self.post_auth_hooks:
                 user = post_auth_hook(user, headers)
             return user, token
+        except ExpiredSignatureError as e:
+            # expected: clients refresh their token on the resulting 401, not worth an ERROR log (and a mail to admins)
+            logger.info(f"Error authenticating request: {e}")
+            return None
         except (InvalidTokenError, ValueError, User.DoesNotExist) as e:
             logger.error(f"Error authenticating request: {e}")
             return None

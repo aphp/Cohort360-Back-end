@@ -165,6 +165,30 @@ class TestAuthenticateWithExternalServices(AuthBaseTests):
         failing_hook1.assert_called_once_with(username=self.username, password=self.password)
         failing_hook2.assert_called_once_with(username=self.username, password=self.password)
 
+    @patch("admin_cohort.services.auth.import_string")
+    @patch("admin_cohort.services.auth.AdminCohortConfig.HOOKS", {"USER_AUTHENTICATION": ["refusing.hook"]})
+    def test_authenticate_with_external_services_invalid_credentials_not_logged_as_error(self, mock_import_string):
+        mock_import_string.return_value = MagicMock(return_value=False)
+
+        with self.assertLogs("admin_cohort.services.auth", level="INFO") as logs:
+            result = self.jwt_auth_service.authenticate_with_external_services(self.username, self.password)
+
+        self.assertFalse(result)
+        # a wrong password must not reach mail_admins (ERROR level)
+        self.assertNotIn("ERROR", [r.levelname for r in logs.records])
+        self.assertTrue(any("Invalid credentials" in r.getMessage() for r in logs.records))
+
+    @patch("admin_cohort.services.auth.import_string")
+    @patch("admin_cohort.services.auth.AdminCohortConfig.HOOKS", {"USER_AUTHENTICATION": ["failing.hook1", "failing.hook2"]})
+    def test_authenticate_with_external_services_all_services_down_logged_as_error(self, mock_import_string):
+        mock_import_string.side_effect = [MagicMock(side_effect=APIException("down1")), MagicMock(side_effect=APIException("down2"))]
+
+        with self.assertLogs("admin_cohort.services.auth", level="ERROR") as logs:
+            result = self.jwt_auth_service.authenticate_with_external_services(self.username, self.password)
+
+        self.assertFalse(result)
+        self.assertTrue(any("All external services failed" in r.getMessage() for r in logs.records))
+
     @patch("admin_cohort.services.auth.AdminCohortConfig.HOOKS", {"USER_AUTHENTICATION": ["path.to.some.missing.hook"]})
     def test_authenticate_with_external_services_improperly_configured_hooks(self):
         result = self.jwt_auth_service.authenticate_with_external_services(self.username, self.password)

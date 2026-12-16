@@ -1,9 +1,25 @@
+import logging
 from smtplib import SMTPException
 from unittest import mock
 from unittest.mock import MagicMock
 
+from django.conf import settings
+from django.core import mail
+from django.test import SimpleTestCase, override_settings
+from django.utils.log import AdminEmailHandler
+
 from admin_cohort.emails import EmailNotification
 from admin_cohort.tests.tests_tools import TestCaseWithDBs
+
+
+@override_settings(ADMINS=[("Admin", "admin@backend.fr")], EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend")
+class AdminErrorEmailSubjectTest(SimpleTestCase):
+    def test_subject_is_prefixed_with_environment(self):
+        self.assertEqual(settings.EMAIL_SUBJECT_PREFIX, f"[{settings.ENVIRONMENT}] ")
+        record = logging.LogRecord("some.logger", logging.ERROR, __file__, 1, "Something broke", None, None)
+        AdminEmailHandler().emit(record)
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertTrue(mail.outbox[0].subject.startswith(f"[{settings.ENVIRONMENT}] ERROR"))
 
 
 class EmailNotificationTest(TestCaseWithDBs):

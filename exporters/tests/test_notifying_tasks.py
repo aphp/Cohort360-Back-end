@@ -2,6 +2,8 @@ from typing import Callable
 from unittest import mock
 from unittest.mock import MagicMock
 
+from django.test import override_settings
+
 from exporters.notifications import (
     csv_export_received,
     csv_export_succeeded,
@@ -65,3 +67,12 @@ class TestNotifyingTasks(ExportersTestBase):
         # both notify_export_owner and notify_admins should have tried and logged
         self.assertEqual(mock_push.call_count, 2)
         self.assertEqual(mock_logger.error.call_count, 2)
+
+    @override_settings(EMAIL_SUBJECT_PREFIX="[PROD] ", ADMINS=[("Admin", "admin@example.com")])
+    def test_admins_failure_email_subject_names_the_environment_and_the_cohort(self):
+        # ref #3907: tell at a glance whether it is urgent (prod) and which cohort is concerned
+        self.assertEqual(export_failed_notif_for_admins(cohort_id=123)["subject"], "[PROD] Demande d'export échouée - Cohorte 123")
+
+    @override_settings(EMAIL_SUBJECT_PREFIX="[PROD] ", ADMINS=[("Admin", "admin@example.com")])
+    def test_admins_failure_email_subject_without_cohort(self):
+        self.assertEqual(export_failed_notif_for_admins(cohort_id=None)["subject"], "[PROD] Demande d'export échouée")

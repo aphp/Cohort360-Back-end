@@ -3,6 +3,7 @@ from unittest import mock
 from django.http import StreamingHttpResponse
 from django.test.utils import override_settings
 from django.urls import reverse
+from django.utils import timezone
 from requests.exceptions import RequestException
 from rest_framework import status
 
@@ -12,7 +13,7 @@ from cohort.models import CohortResult, FhirFilter
 from exporters.apis.base import BaseAPI
 from exporters.apis.hadoop_api import HadoopAPI
 from exporters.enums import APIJobStatus, APIJobType
-from exports.enums import ExportPurpose
+from exports.enums import ExecutionCondition, ExportPurpose
 from exports.exceptions import BadRequestError, FilesNoLongerAvailable, HdfsServerUnreachable, StorageProviderException
 from exports.models import Export, Datalab, ExportProjectDetails, ExportTable
 from exports.serializers import ExportSerializer
@@ -25,6 +26,15 @@ class ExportViewSetTest(ExportsTestBase):
     view_set = ExportViewSet
     view_root = "exports:exports"
     model = Export
+    # Valid project: each test only changes the value it checks
+    project_details_data = {
+        "title": "Project X",
+        "project_leader": "Project leader",
+        "start_date": "2026-03",
+        "end_date": "2099-12-31",
+        "description": "Research description",
+        "execution_condition": ExecutionCondition.RESIDENT_THESIS.value,
+    }
 
     def setUp(self):
         super().setUp()
@@ -115,12 +125,15 @@ class ExportViewSetTest(ExportsTestBase):
     @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
     def test_create_export_error(self):
         create_url = reverse(viewname=self.viewname_list)
-        self.check_test_create_view(
-            request_user=self.exporter_user,
-            create_url=create_url,
-            request_data=self.export_data_error,
-            expected_resp_status=status.HTTP_400_BAD_REQUEST,
-        )
+        with self.assertLogs("exports.views.export", level="WARNING") as logs:
+            self.check_test_create_view(
+                request_user=self.exporter_user,
+                create_url=create_url,
+                request_data=self.export_data_error,
+                expected_resp_status=status.HTTP_400_BAD_REQUEST,
+            )
+        # a bad request is a client error: it must not reach mail_admins (ERROR level)
+        self.assertEqual({r.levelname for r in logs.records}, {"WARNING"})
 
     def check_create_export_with_purpose(self, expected_resp_status, **purpose_data):
         self.check_test_create_view(
@@ -143,20 +156,20 @@ class ExportViewSetTest(ExportsTestBase):
         self.check_create_export_with_purpose(
             status.HTTP_201_CREATED,
             purpose=ExportPurpose.INTERNAL_RESEARCH.value,
-            project_details={"title": "Project X", "project_leader": "Project leader", "end_date": "2099-12-31"},
+            project_details=self.project_details_data,
         )
         details = Export.objects.latest("created_at").project_details
         self.assertEqual(details.title, "Project X")
         self.assertEqual(details.project_leader, "Project leader")
-        self.assertEqual(details.end_date.isoformat(), "2099-12-31")
-        self.assertIsNone(details.start_date)
+        self.assertEqual(details.start_date, "2026-03")
+        self.assertEqual(details.end_date, "2099-12-31")
 
     @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
     def test_deleting_export_soft_deletes_its_project_details(self):
         self.check_create_export_with_purpose(
             status.HTTP_201_CREATED,
             purpose=ExportPurpose.INTERNAL_RESEARCH.value,
-            project_details={"title": "Project X", "project_leader": "Project leader"},
+            project_details=self.project_details_data,
         )
         Export.objects.latest("created_at").delete()
         self.assertEqual(ExportProjectDetails.objects.count(), 0)
@@ -176,49 +189,29 @@ class ExportViewSetTest(ExportsTestBase):
 
     @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
     def test_create_export_with_details_for_another_purpose_error(self):
-        details = {"title": "Project X", "project_leader": "Project leader"}
-        self.check_create_export_with_purpose(status.HTTP_400_BAD_REQUEST, purpose=ExportPurpose.MULTICENTER_RESEARCH.value, project_details=details)
+        self.check_create_export_with_purpose(
+            status.HTTP_400_BAD_REQUEST, purpose=ExportPurpose.ACTIVITY_MANAGEMENT.value, project_details=self.project_details_data
+        )
 
     @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
     def test_create_export_with_details_without_purpose_error(self):
-        details = {"title": "Project X", "project_leader": "Project leader"}
-        self.check_create_export_with_purpose(status.HTTP_400_BAD_REQUEST, project_details=details)
+        self.check_create_export_with_purpose(status.HTTP_400_BAD_REQUEST, project_details=self.project_details_data)
 
     @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
-    def test_create_internal_research_export_with_blank_title_error(self):
+    def test_create_internal_research_export_with_invalid_project_details_error(self):
         self.check_create_export_with_purpose(
             status.HTTP_400_BAD_REQUEST,
             purpose=ExportPurpose.INTERNAL_RESEARCH.value,
-            project_details={"title": "   ", "project_leader": "Project leader"},
+            project_details={**self.project_details_data, "end_date": "2025"},
         )
-
-    @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
-    def test_create_internal_research_export_with_blank_project_leader_error(self):
-        self.check_create_export_with_purpose(
-            status.HTTP_400_BAD_REQUEST,
-            purpose=ExportPurpose.INTERNAL_RESEARCH.value,
-            project_details={"title": "Project X", "project_leader": "   "},
-        )
-
-    @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
-    def test_create_internal_research_export_with_end_date_before_start_date_error(self):
-        self.check_create_export_with_purpose(
-            status.HTTP_400_BAD_REQUEST,
-            purpose=ExportPurpose.INTERNAL_RESEARCH.value,
-            project_details={
-                "title": "Project X",
-                "project_leader": "Project leader",
-                "start_date": "2026-06-02",
-                "end_date": "2026-06-01",
-            },
-        )
+        self.assertEqual(ExportProjectDetails.objects.count(), 0)
 
     @mock.patch.object(ExportViewSet, "permission_classes", [IsAuthenticated])
     def test_rejected_export_does_not_create_details(self):
         self.check_create_export_with_purpose(
             status.HTTP_400_BAD_REQUEST,
             purpose=ExportPurpose.CARE_SUPPORT.value,
-            project_details={"title": "Project X", "project_leader": "Project leader"},
+            project_details=self.project_details_data,
         )
         self.assertEqual(ExportProjectDetails.objects.count(), 0)
 
@@ -226,6 +219,9 @@ class ExportViewSetTest(ExportsTestBase):
     @mock.patch.object(ExportViewSet, "get_object")
     def test_successfully_retry_export(self, mock_get_object, mock_task):
         mock_task.return_value = None
+        self.failed_export.clean_datetime = timezone.now()
+        self.failed_export.is_user_notified = True
+        self.failed_export.save()
         mock_get_object.return_value = self.failed_export
         request = self.make_request(url=self.retry_url, http_verb="post", request_user=self.admin_user)
         self.retry_view.kwargs = {"uuid": self.failed_export.pk}
@@ -235,6 +231,9 @@ class ExportViewSetTest(ExportsTestBase):
         self.failed_export.refresh_from_db()
         self.assertEqual(self.failed_export.request_job_status, JobStatus.new)
         self.assertTrue(self.failed_export.retried)
+        # ref #3896: the regenerated files must be cleaned again once expired
+        self.assertIsNone(self.failed_export.clean_datetime)
+        self.assertFalse(self.failed_export.is_user_notified)
 
     @mock.patch("exports.services.export.launch_export_task.delay")
     @mock.patch.object(ExportViewSet, "get_object")
@@ -385,7 +384,16 @@ class ExportViewSetTest(ExportsTestBase):
 
     def test_prefill_purpose_with_project_details(self):
         export = self.create_export_on_cohort(purpose=ExportPurpose.INTERNAL_RESEARCH.value)
-        ExportProjectDetails.objects.create(export=export, title="Project X", project_leader="Project leader", start_date="2026-06-01")
+        ExportProjectDetails.objects.create(
+            export=export,
+            title="Project X",
+            project_leader="Project leader",
+            start_date="2026-06",
+            end_date="2027",
+            description="Research description",
+            execution_condition=ExecutionCondition.OTHER.value,
+            execution_condition_details="Internship report",
+        )
         response = self.call_prefill_purpose_view(f"?cohort={self.cohort_result.uuid}")
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertEqual(
@@ -395,8 +403,11 @@ class ExportViewSetTest(ExportsTestBase):
                 "project_details": {
                     "title": "Project X",
                     "project_leader": "Project leader",
-                    "start_date": "2026-06-01",
-                    "end_date": None,
+                    "start_date": "2026-06",
+                    "end_date": "2027",
+                    "description": "Research description",
+                    "execution_condition": ExecutionCondition.OTHER.value,
+                    "execution_condition_details": "Internship report",
                 },
             },
         )

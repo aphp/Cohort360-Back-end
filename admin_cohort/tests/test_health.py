@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from rest_framework import status
+from rest_framework.exceptions import APIException, NotAuthenticated, NotFound, PermissionDenied, ValidationError
 from rest_framework.test import APIClient
 
 from admin_cohort.services import health as health_module
@@ -340,20 +341,50 @@ class HealthViewTests(TestCase):
 
 
 class CustomExceptionHandlerTests(unittest.TestCase):
+    def _context(self):
+        view = MagicMock()
+        view.__class__.__name__ = "SomeView"
+        return {"view": view, "request": MagicMock(user="alice", method="GET", path="/x")}
+
     @patch("admin_cohort.tools.exception_handler.logger")
     @patch("admin_cohort.tools.exception_handler.exception_handler")
     def test_logs_and_returns_drf_response(self, mock_drf_handler, mock_logger):
-        sentinel = MagicMock()
+        sentinel = MagicMock(status_code=500)
         mock_drf_handler.return_value = sentinel
-        view = MagicMock()
-        view.__class__.__name__ = "SomeView"
-        request = MagicMock(user="alice", method="GET", path="/x")
-        exc = ValueError("nope")
 
-        result = custom_exception_handler(exc, {"view": view, "request": request})
+        result = custom_exception_handler(ValueError("nope"), self._context())
 
         self.assertIs(result, sentinel)
         mock_logger.error.assert_called_once()
+
+    def test_client_errors_are_logged_as_warnings_without_traceback(self):
+        for exc, expected_status in (
+            (NotAuthenticated(), status.HTTP_401_UNAUTHORIZED),
+            (PermissionDenied(), status.HTTP_403_FORBIDDEN),
+            (NotFound(), status.HTTP_404_NOT_FOUND),
+            (ValidationError("bad input"), status.HTTP_400_BAD_REQUEST),
+        ):
+            with self.subTest(exc=type(exc).__name__):
+                with self.assertLogs("admin_cohort.tools.exception_handler", level="WARNING") as logs:
+                    response = custom_exception_handler(exc, self._context())
+                self.assertEqual(response.status_code, expected_status)
+                # client errors must not reach mail_admins (ERROR level)
+                self.assertEqual([r.levelname for r in logs.records], ["WARNING"])
+                self.assertIsNone(logs.records[0].exc_info)
+
+    def test_server_errors_are_logged_as_errors_with_traceback(self):
+        with self.assertLogs("admin_cohort.tools.exception_handler", level="WARNING") as logs:
+            response = custom_exception_handler(APIException("boom"), self._context())
+        self.assertEqual(response.status_code, status.HTTP_500_INTERNAL_SERVER_ERROR)
+        self.assertEqual([r.levelname for r in logs.records], ["ERROR"])
+        self.assertIsNotNone(logs.records[0].exc_info)
+
+    def test_unhandled_exceptions_are_logged_as_errors_with_traceback(self):
+        with self.assertLogs("admin_cohort.tools.exception_handler", level="WARNING") as logs:
+            response = custom_exception_handler(ValueError("nope"), self._context())
+        self.assertIsNone(response)
+        self.assertEqual([r.levelname for r in logs.records], ["ERROR"])
+        self.assertIsNotNone(logs.records[0].exc_info)
 
     @patch("admin_cohort.tools.exception_handler.logger")
     @patch("admin_cohort.tools.exception_handler.exception_handler", return_value=None)
