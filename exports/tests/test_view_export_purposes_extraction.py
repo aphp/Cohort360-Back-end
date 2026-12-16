@@ -100,12 +100,11 @@ class ExportPurposesExtractionTest(ExportsTestBase):
                 "Motivation",
                 "Titre du projet",
                 "Porteur du projet",
-                "Protocole joint",
+                "Description de la recherche",
                 "Date de début du projet",
                 "Date de fin du projet",
                 "Condition d'exécution",
                 "Précision de la condition d'exécution",
-                "Description de la recherche",
             ],
         )
 
