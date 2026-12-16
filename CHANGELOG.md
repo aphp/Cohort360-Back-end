@@ -2,6 +2,70 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.36.0] - 2026-12-16
+
+### 🚀 Features
+
+- *(exports)* Remove multicenter research purpose #3869
+- *(exports)* Accept partial project dates and make them required #3869
+- *(exports)* Require at least 3 characters for project title and leader #3869
+- *(exports)* Add research description to project details #3869
+- *(exports)* Add execution condition to project details #3869
+- *(exports)* Add migration for project details updates #3869
+- *(exports)* Require execution condition details for clinical research support #3869
+- *(logging)* Prefix admin error emails subject with the ENVIRONMENT name
+- *(exports)* Add research description and execution condition to purposes extraction #3871
+- *(exporters)* Name the failing step and the job failure cause in export failure reasons #3907
+- *(exporters)* Add the environment and the cohort to the admins' export failure email subject #3907
+
+### 🐛 Bug Fixes
+
+- *(exports)* Reject non ASCII project dates and treat empty execution condition details as none #3869
+- *(auth)* Log expired access tokens at info level
+- *(exports)* Log export creation bad requests at warning level
+- *(exporters)* Distinguish missing source cohort from mixed source cohorts
+- *(exports)* Fill missing project dates before making them required #3869
+- *(logging)* Log DRF client errors at warning level without traceback
+- *(auth)* Log refused credentials at info level instead of all external services failed
+- *(exports)* Count the 7-day download window from the last generation of the files (#3896)
+- *(cohort)* Log the query version when a patch skips it
+- *(cohort)* Keep concurrent edits and hide query content when patching queries
+- *(cohort)* Restore the patch_requests management command
+- *(exporters)* Report the HTTP status and the response of export and Hadoop API errors #3907
+
+### 🚜 Refactor
+
+- *(cohort)* Address sonar findings on query patching
+- *(cohort)* Address sonar findings on query patching command
+
+### 📚 Documentation
+
+- *(exports)* Complete the Swagger docs of the internal research project details #3869
+
+### ⚡ Performance
+
+- *(cohort)* Patch queries in batches and add the patch_requests command
+- *(cohort)* Keep only what the recap needs from patched queries
+
+### 🎨 Styling
+
+- *(tests)* Restore LF line endings in test files
+
+### 🧪 Testing
+
+- *(auth)* Check expired tokens are not logged as errors
+- *(exports)* Check export creation bad requests are not logged as errors
+- *(exporters)* Cover missing and mixed source cohorts in CSV export validation
+- *(logging)* Check DRF client errors are not logged as errors
+- *(logging)* Check admin error emails subject is prefixed with the environment
+- *(auth)* Check refused credentials are not logged as errors
+- *(exports)* Check prefill of project details created before description and execution condition #3870
+
+### ⚙️ Miscellaneous Tasks
+
+- *(cohort)* Soft delete the requests made only of InnerJoin queries
+- Remove-export-users-impacted-by-patch-v170 post MEP 3.3
+
 ## [3.35.0] - 2026-12-07
 
 ### 🚀 Features
