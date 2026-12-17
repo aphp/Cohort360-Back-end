@@ -29,7 +29,6 @@ COLUMNS = [
     "Date de début du projet",
     "Date de fin du projet",
     "Condition d'exécution",
-    # Columns added after #3645 go last, so that the order it set is kept
     "Précision de la condition d'exécution",
 ]
 
