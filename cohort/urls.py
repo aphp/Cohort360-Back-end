@@ -6,6 +6,7 @@ from cohort.views import (
     RequestQuerySnapshotViewSet,
     CohortResultViewSet,
     DatedMeasureViewSet,
+    DocTypesView,
     NestedRequestViewSet,
     NestedRqsViewSet,
     FolderViewSet,
@@ -30,4 +31,7 @@ router.register(r"cohorts", CohortResultViewSet, basename="cohort-results")
 router.register(r"fhir-filters", FhirFilterViewSet, basename="fhir-filters")
 router.register(r"feasibility-studies", FeasibilityStudyViewSet, basename="feasibility-studies")
 router.register(r"refresh-schedules", RequestRefreshScheduleViewSet, basename="refresh-schedules")
-urlpatterns = [path("", include(router.urls))]
+urlpatterns = [
+    path("doc-types/", DocTypesView.as_view(), name="doc-types"),
+    path("", include(router.urls)),
+]

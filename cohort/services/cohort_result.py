@@ -10,6 +10,7 @@ from cohort.models import CohortResult, FhirFilter, DatedMeasure, RequestQuerySn
 from cohort.serializers import WSJobStatus, JobName
 from cohort.services.base_service import CommonService
 from cohort.services.dated_measure import dm_service
+from cohort.services.doc_types import add_parent_doc_types
 from cohort.services.utils import get_authorization_header, ServerError
 from admin_cohort.services.ws_event_manager import WebsocketManager, WebSocketMessageType
 from cohort.tasks import create_cohort
@@ -27,6 +28,8 @@ class CohortResultService(CommonService):
             fhir_filter = FhirFilter.objects.get(pk=fhir_filter_id)
             resource_type = fhir_filter.fhir_resource
             f_filter = fhir_filter.filter
+            if resource_type == "DocumentReference":
+                f_filter = add_parent_doc_types(f_filter)
             _logger.info(
                 "Cohort subset build_query: using FHIR filter[id=%s, resource=%s]",
                 fhir_filter_id,
