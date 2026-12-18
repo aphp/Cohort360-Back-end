@@ -83,9 +83,7 @@ class UsersService:
                 first_last_key=normalized_name_expression(Concat(F("firstname"), Value(" "), F("lastname"), output_field=CharField())),
                 last_first_key=normalized_name_expression(Concat(F("lastname"), Value(" "), F("firstname"), output_field=CharField())),
             )
-            .filter(
-                Q(username__iexact=term) | Q(email__iexact=term) | Q(lastname_key=name) | Q(first_last_key=name) | Q(last_first_key=name)
-            )
+            .filter(Q(username__iexact=term) | Q(email__iexact=term) | Q(lastname_key=name) | Q(first_last_key=name) | Q(last_first_key=name))
             .order_by("lastname", "firstname", "username")
         )
 
