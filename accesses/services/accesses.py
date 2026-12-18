@@ -1,6 +1,6 @@
 import logging
 from datetime import date, timedelta, datetime
-from typing import Any, Dict, List, Literal, Union
+from typing import Any, Dict, List, Literal, Tuple, Union
 
 from django.db.models import QuerySet, Q, Prefetch, F, Value
 from django.utils import timezone
@@ -19,6 +19,7 @@ from accesses.q_expressions import (
     q_allow_unlimited_patients_search,
 )
 from accesses.models import Perimeter, Access, Role
+from accesses.models.role import JUPYTER_EXPORT_RIGHTS, LEVEL_DEPENDENT_MANAGEMENT_RIGHTS
 from accesses.porthab import porthab_read_perimeter_ids, porthab_rights
 from accesses.services.shared import DataRight
 
@@ -26,8 +27,14 @@ DATA_GLOBAL_RIGHTS = (
     "right_search_patients_by_ipp",
     "right_search_opposed_patients",
     "right_export_csv_xlsx_nominative",
-    "right_export_jupyter_nominative",
-    "right_export_jupyter_pseudonymized",
+    *JUPYTER_EXPORT_RIGHTS,
+)
+
+USERS_LISTING_RIGHTS = (
+    "right_manage_users",
+    *LEVEL_DEPENDENT_MANAGEMENT_RIGHTS,
+    *JUPYTER_EXPORT_RIGHTS,
+    "right_manage_feature_flags",
 )
 logger = logging.getLogger(__name__)
 
@@ -46,13 +53,24 @@ class AccessesService:
             return True
         return any(access.role is not None and access.role.right_full_admin for access in self.get_user_valid_accesses(user))
 
-    def user_has_right(self, user: User, right: str) -> bool:
-        """Full admin (also through Port'Hab), or the right on one of the user's valid accesses"""
+    def user_has_any_right(self, user: User, rights: Tuple[str, ...]) -> bool:
+        """Full admin (also through Port'Hab), or one of the rights on one of the user's valid accesses"""
         if "right_full_admin" in porthab_rights(user):
             return True
         return any(
-            access.role is not None and (access.role.right_full_admin or getattr(access.role, right)) for access in self.get_user_valid_accesses(user)
+            access.role is not None and (access.role.right_full_admin or any(getattr(access.role, right) for right in rights))
+            for access in self.get_user_valid_accesses(user).select_related("role")
         )
+
+    def user_has_right(self, user: User, right: str) -> bool:
+        """Full admin (also through Port'Hab), or the right on one of the user's valid accesses"""
+        return self.user_has_any_right(user=user, rights=(right,))
+
+    def user_can_list_users(self, user: User) -> bool:
+        # Port'Hab may grant one of these rights (managing the users) without the full admin one
+        if porthab_rights(user).intersection(USERS_LISTING_RIGHTS):
+            return True
+        return self.user_has_any_right(user=user, rights=USERS_LISTING_RIGHTS)
 
     def user_can_read_logs(self, user: User) -> bool:
         return self.user_has_right(user=user, right="right_read_logs")
