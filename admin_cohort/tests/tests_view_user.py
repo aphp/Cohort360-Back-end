@@ -1,4 +1,5 @@
 from datetime import timedelta
+from urllib.parse import quote
 from unittest import mock
 
 from django.utils import timezone
@@ -7,6 +8,7 @@ from rest_framework import status
 from rest_framework.test import APIClient, force_authenticate
 
 from accesses.models import Access, Role, Perimeter, Profile
+from accesses.porthab import PorthabGrants, apply_grants
 from admin_cohort.exceptions import ServerError
 from admin_cohort.models import User
 from admin_cohort.tests.tests_tools import BaseTests
@@ -409,3 +411,134 @@ class OnboardingStatusTests(UserTests):
         client = APIClient()
         response = client.get(ONBOARDING_URL)
         self.assertIn(response.status_code, (status.HTTP_401_UNAUTHORIZED, status.HTTP_403_FORBIDDEN))
+
+
+class UserListingRightsTests(UserTests):
+    """#3965: without a right to list the users, /users/ only finds users with an access by an exact APH, name or email"""
+
+    def setUp(self):
+        super().setUp()
+        self.reader = self._user_with_role("4444444", "Reader", "READER", self.pseudo_anonymised_data_role)
+        flags_role = Role.objects.create(
+            **{**dict([(f, False) for f in self.all_rights]), "right_manage_feature_flags": True}, name="Feature flags role"
+        )
+        self.flags_manager = self._user_with_role("5555555", "Flags", "MANAGER", flags_role)
+        self.composed = self._user_with_role("6666666", "Jean-Pierre", "LEFÈVRE-DUPONT", self.pseudo_anonymised_data_role)
+        self.no_access = User.objects.create(username="7777777", firstname="Sans", lastname="ACCES", email="sans.acces@aphp.fr")
+        Profile.objects.create(source=MANUAL_SOURCE, user=self.no_access, is_active=True)
+
+    def _user_with_role(self, username: str, firstname: str, lastname: str, role: Role) -> User:
+        user = User.objects.create(username=username, firstname=firstname, lastname=lastname, email=f"{username}@aphp.fr")
+        profile = Profile.objects.create(source=MANUAL_SOURCE, user=user, is_active=True)
+        Access.objects.create(
+            perimeter_id=self.aphp.id,
+            role=role,
+            profile=profile,
+            start_datetime=timezone.now(),
+            end_datetime=timezone.now() + timedelta(days=365),
+        )
+        return user
+
+    def _get(self, user: User, url: str):
+        client = APIClient()
+        client.force_authenticate(user)
+        return client.get(url)
+
+    def _found(self, user: User, query: str) -> list:
+        response = self._get(user, f"{USERS_URL}/?{query}")
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        return response.json()["results"]
+
+    def _found_usernames(self, user: User, query: str) -> list:
+        return [u["username"] for u in self._found(user, query)]
+
+    def test_no_right_lists_nobody_without_search(self):
+        self.assertEqual(self._found_usernames(self.reader, "manual_only=true"), [])
+
+    def test_no_right_partial_search_finds_nobody(self):
+        self.assertEqual(self._found_usernames(self.reader, "search=USER0"), [])
+        self.assertEqual(self._found_usernames(self.reader, "search=111"), [])
+
+    def test_no_right_field_filters_are_ignored(self):
+        # UserFilter's icontains filters would list the users again
+        self.assertEqual(self._found_usernames(self.reader, "lastname=USER"), [])
+        self.assertEqual(self._found_usernames(self.reader, "search=nobody&email=aphp"), [])
+
+    def test_no_right_exact_aph_email_lastname(self):
+        self.assertEqual(self._found_usernames(self.reader, "search=1111111"), [self.user1.username])
+        self.assertEqual(self._found_usernames(self.reader, "search=USER01@APHP.FR"), [self.user1.username])
+        self.assertEqual(self._found_usernames(self.reader, "search=user01"), [self.user1.username])
+
+    def test_no_right_first_and_last_names_in_either_order(self):
+        self.assertEqual(self._found_usernames(self.reader, "search=User 01 USER01"), [self.user1.username])
+        self.assertEqual(self._found_usernames(self.reader, "search=USER01 user 01"), [self.user1.username])
+        # the first name alone is not enough
+        self.assertEqual(self._found_usernames(self.reader, "search=jean-pierre"), [])
+
+    def test_no_right_names_ignore_accents_case_spaces_and_hyphens(self):
+        for term in ("lefevre dupont", "LEFÈVRE-DUPONT", "Lefevre-Dupont", "jean pierre lefevre dupont", "lefèvre dupont  jean-pierre"):
+            with self.subTest(term=term):
+                self.assertEqual(self._found_usernames(self.reader, f"search={term}"), [self.composed.username])
+        self.assertEqual(self._found_usernames(self.reader, "search=lefevre"), [])
+
+    def test_no_right_names_ignore_special_characters(self):
+        artagnan = self._user_with_role("1234567", "Charles", "D'ARTAGNAN", self.pseudo_anonymised_data_role)
+        leroy = self._user_with_role("2345678", "Anne", "LE ROY", self.pseudo_anonymised_data_role)
+        for term, user in (
+            ("dartagnan", artagnan),
+            ("d artagnan", artagnan),
+            ("D'Artagnan", artagnan),
+            ("charles d'artagnan", artagnan),
+            ("leroy", leroy),
+            ("le-roy anne", leroy),
+            ("jeanpierre lefevredupont", self.composed),
+        ):
+            with self.subTest(term=term):
+                self.assertEqual(self._found_usernames(self.reader, f"search={quote(term)}"), [user.username])
+        # only special characters: no search
+        self.assertEqual(self._found_usernames(self.reader, f"search={quote("' - .")}"), [])
+
+    def test_no_right_only_users_with_an_active_access(self):
+        self.assertEqual(self._found_usernames(self.reader, "search=acces"), [])
+        self.assertEqual(self._found_usernames(self.reader, "search=user03"), [])
+
+    def test_no_right_results_have_no_email(self):
+        results = self._found(self.reader, "search=user01")
+        self.assertEqual(set(results[0]), {"username", "firstname", "lastname", "display_name"})
+
+    def test_listing_right_keeps_partial_search_and_all_fields(self):
+        results = self._found(self.flags_manager, "search=USER0")
+        self.assertEqual({u["username"] for u in results}, {self.user1.username, self.user2.username, self.user3.username})
+        self.assertIn("email", results[0])
+
+    def test_no_access_at_all_is_exact_match_only(self):
+        self.assertEqual(self._found_usernames(self.no_access, "search=USER0"), [])
+        self.assertEqual(self._found_usernames(self.no_access, "search=user01"), [self.user1.username])
+
+    def test_retrieve_other_user_requires_listing_right(self):
+        # not found rather than forbidden, the same as an APH that does not exist
+        self.assertEqual(self._get(self.reader, f"{USERS_URL}/{self.user1.username}/").status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(self._get(self.reader, f"{USERS_URL}/0000001/").status_code, status.HTTP_404_NOT_FOUND)
+        self.assertEqual(self._get(self.flags_manager, f"{USERS_URL}/{self.user1.username}/").status_code, status.HTTP_200_OK)
+
+    def test_retrieve_self_without_right(self):
+        response = self._get(self.reader, f"{USERS_URL}/{self.reader.username}/")
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.content)
+        self.assertEqual(response.json()["username"], self.reader.username)
+
+    def test_check_requires_manage_users(self):
+        self.assertEqual(self._get(self.flags_manager, f"{USERS_URL}/{self.user1.username}/check/").status_code, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self._get(self.admin_user, f"{USERS_URL}/{self.user1.username}/check/").status_code, status.HTTP_200_OK)
+
+    def test_porthab_manage_users_right_lists_users(self):
+        # Port'Hab grants the right to manage the users without any access in the database
+        porthab_manager = User.objects.create(username="8888888", firstname="Porthab", lastname="MANAGER", email="porthab@aphp.fr")
+        apply_grants(porthab_manager, PorthabGrants(rights=frozenset({"right_manage_users"}), data_scopes=frozenset()))
+        found = self._found_usernames(porthab_manager, "search=USER0")
+        self.assertEqual(set(found), {self.user1.username, self.user2.username, self.user3.username})
+        self.assertEqual(self._get(porthab_manager, f"{USERS_URL}/{self.user1.username}/").status_code, status.HTTP_200_OK)
+
+    def test_porthab_full_admin_can_check(self):
+        porthab_admin = User.objects.create(username="9999999", firstname="Porthab", lastname="ADMIN", email="porthab.admin@aphp.fr")
+        apply_grants(porthab_admin, PorthabGrants(rights=frozenset({"right_full_admin"}), data_scopes=frozenset()))
+        self.assertEqual(self._get(porthab_admin, f"{USERS_URL}/{self.user1.username}/check/").status_code, status.HTTP_200_OK)

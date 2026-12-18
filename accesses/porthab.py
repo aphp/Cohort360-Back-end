@@ -13,6 +13,7 @@ from rest_framework import status
 from rest_framework.exceptions import APIException
 
 from accesses.models import Access, Perimeter, Role
+from accesses.models.role import JUPYTER_EXPORT_RIGHTS
 from admin_cohort.http_timeout import HTTP_REQUEST_TIMEOUT
 from admin_cohort.models import User
 
@@ -27,7 +28,7 @@ RIGHTS_BY_SLUG: dict[str, tuple[str, ...]] = {
     "SEARCH_IPP": ("right_search_patients_by_ipp",),
     "SEARCH_OPPOSED": ("right_search_opposed_patients",),
     "EXPORT_CSV": ("right_export_csv_xlsx_nominative",),
-    "EXPORT_JUPYTER": ("right_export_jupyter_nominative", "right_export_jupyter_pseudonymized"),
+    "EXPORT_JUPYTER": JUPYTER_EXPORT_RIGHTS,
 }
 RIGHTS_BY_CODE = {f"cohort.{slug.lower()}": rights for slug, rights in RIGHTS_BY_SLUG.items()}
 # Seuls ces droits forment le rôle Port'Hab ; les droits de données s'appliquent aux périmètres lus.

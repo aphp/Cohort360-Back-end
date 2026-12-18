@@ -4,6 +4,7 @@ import re
 
 from django.http import Http404
 from django.utils import timezone
+from django.utils.functional import cached_property
 from django.conf import settings
 from django_filters import rest_framework as filters, OrderingFilter
 from drf_spectacular.utils import extend_schema, extend_schema_view
@@ -14,7 +15,15 @@ from rest_framework.response import Response
 
 from admin_cohort.models import User
 from admin_cohort.permissions import UsersPermission
-from admin_cohort.serializers import UserSerializer, UserCheckSerializer, OnboardingSerializer, OnboardingStatusSerializer, CharterSignatureSerializer
+from accesses.services.accesses import accesses_service
+from admin_cohort.serializers import (
+    UserSerializer,
+    UserCheckSerializer,
+    UserSearchResultSerializer,
+    OnboardingSerializer,
+    OnboardingStatusSerializer,
+    CharterSignatureSerializer,
+)
 from admin_cohort.services.users import users_service
 from admin_cohort.tools.cache import cache_response
 from admin_cohort.exceptions import ServerError
@@ -60,10 +69,33 @@ class UserViewSet(RequestLogMixin, viewsets.ModelViewSet):
     def get_serializer_context(self):
         return {"request": self.request}
 
+    @cached_property
+    def can_list_users(self) -> bool:
+        user = self.request.user
+        return isinstance(user, User) and accesses_service.user_can_list_users(user)
+
+    @cached_property
+    def exact_match_only(self) -> bool:
+        """Without a right to list the users, the list only finds users with an access by an exact APH, name or email"""
+        if getattr(self, "swagger_fake_view", False) or getattr(self, "action", None) != "list":
+            return False
+        return not self.can_list_users
+
+    def get_serializer_class(self):
+        if self.exact_match_only:
+            return UserSearchResultSerializer
+        return super().get_serializer_class()
+
+    def filter_queryset(self, queryset):
+        if self.exact_match_only:
+            # neither the partial search nor the filters on the fields: they would list the users again
+            return users_service.filter_exact_match(queryset=queryset, term=self.request.query_params.get("search", ""))
+        return super().filter_queryset(queryset)
+
     def get_queryset(self):
         # todo : to test manual_only
         manual_only = json.loads(self.request.GET.get("manual_only", "false"))
-        with_access = json.loads(self.request.GET.get("with_access", "false"))
+        with_access = self.exact_match_only or json.loads(self.request.GET.get("with_access", "false"))
         base_results = super().get_queryset()
         if manual_only:
             base_results = base_results.filter(profiles__source="Manual")
@@ -72,6 +104,9 @@ class UserViewSet(RequestLogMixin, viewsets.ModelViewSet):
             base_results = base_results.filter(
                 profiles__is_active=True, profiles__accesses__start_datetime__lte=now, profiles__accesses__end_datetime__gte=now
             )
+        if self.action == "retrieve" and not self.can_list_users:
+            # another user's details are not found rather than forbidden: no way to tell whether an APH exists
+            base_results = base_results.filter(pk=self.request.user.pk)
         return base_results.select_related("created_by", "updated_by").distinct()
 
     def perform_create(self, serializer):
