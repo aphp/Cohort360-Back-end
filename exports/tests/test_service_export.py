@@ -1,7 +1,7 @@
 from unittest import mock
 
 from admin_cohort.types import JobStatus
-from cohort.models import CohortResult, FhirFilter, Folder, Request, RequestQuerySnapshot
+from cohort.models import CohortResult, DatedMeasure, FhirFilter, Folder, Request, RequestQuerySnapshot
 from exports.enums import ExportPurpose
 from exports.models import Export, ExportTable
 from exports.services.export import export_service, TABLES_REQUIRING_SUB_COHORTS, EXCLUDED_TABLES
@@ -66,6 +66,27 @@ class TestServiceExport(ExportsTests):
         related_cohort.request_job_status = JobStatus.long_pending.value
         related_cohort.save()
         export_service.check_all_cohort_subsets_created(export=self.basic_export)
+        mock_launch_export_task.assert_not_called()
+
+    @mock.patch("exports.services.export.launch_export_task.delay")
+    @mock.patch("exporters.exporters.base_exporter.notify_export_failed.delay")
+    def test_export_is_not_launched_if_some_cohort_subset_is_empty(self, mock_notify_export_failed_task, mock_launch_export_task):
+        # the data-exporter fails with `CohortNotExist` on an empty cohort: the export must fail before being launched
+        folder = Folder.objects.create(owner=self.user1, name="folder")
+        request = Request.objects.create(owner=self.user1, parent_folder=folder, name="request")
+        rqs = RequestQuerySnapshot.objects.create(owner=self.user1, request=request, serialized_query="{}", perimeters_ids=["1"])
+        dm = DatedMeasure.objects.create(owner=self.user1, request_query_snapshot=rqs, measure=0, request_job_status=JobStatus.finished)
+        cr = CohortResult.objects.create(
+            is_subset=True, name="empty cohort subset", owner=self.user1, dated_measure=dm, request_job_status=JobStatus.finished
+        )
+        ExportTable.objects.create(export=self.basic_export, name="note", cohort_result_subset=cr)
+        export_service.check_all_cohort_subsets_created(export=self.basic_export)
+        self.assertEqual(self.basic_export.request_job_status, JobStatus.failed.value)
+        self.assertEqual(
+            self.basic_export.request_job_fail_msg,
+            f"[Query Executor - cohort subset creation] Cohort subset `{cr.pk}` for table `note` is empty: no data to export",
+        )
+        mock_notify_export_failed_task.assert_called_once()
         mock_launch_export_task.assert_not_called()
 
     @mock.patch("exports.services.export.cohort_service.create_cohort_subset")

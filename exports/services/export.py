@@ -167,6 +167,14 @@ class ExportService:
             elif cohort_subset_status != JobStatus.finished:
                 logger.info(f"Export[{export.uuid}]: waiting for cohort subsets to finish before launching export")
                 return
+            # An empty subset would make the data-exporter fail with `CohortNotExist`: abort before launching it
+            if subset.dated_measure is not None and subset.dated_measure.measure == 0:
+                failure_reason = (
+                    f"[Query Executor - cohort subset creation] Cohort subset `{subset.pk}` for table `{table.name}` is empty: no data to export"
+                )
+                logger.info(f"Export[{export.uuid}]: Aborting export - {failure_reason}")
+                ExportManager().mark_as_failed(export=export, reason=failure_reason)
+                return
         logger.info(f"Export[{export.uuid}]: all cohort subsets were successfully created. Launching export.")
         launch_export_task.delay(export.pk)
 
