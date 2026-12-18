@@ -7,6 +7,15 @@ from django.db.models import Q, UniqueConstraint
 
 from admin_cohort.models import BaseModel
 
+# Groups of rights shared by the role, Port'Hab and the rights checks, so that a new right is added in one place
+LEVEL_DEPENDENT_MANAGEMENT_RIGHTS = (
+    "right_manage_data_accesses_same_level",
+    "right_manage_data_accesses_inferior_levels",
+    "right_manage_admin_accesses_same_level",
+    "right_manage_admin_accesses_inferior_levels",
+)
+JUPYTER_EXPORT_RIGHTS = ("right_export_jupyter_nominative", "right_export_jupyter_pseudonymized")
+
 
 class Role(BaseModel):
     id = models.AutoField(primary_key=True)
@@ -58,14 +67,7 @@ class Role(BaseModel):
 
     @lru_cache(maxsize=None)
     def has_any_level_dependent_management_right(self):
-        return any(
-            (
-                self.right_manage_data_accesses_same_level,
-                self.right_manage_data_accesses_inferior_levels,
-                self.right_manage_admin_accesses_same_level,
-                self.right_manage_admin_accesses_inferior_levels,
-            )
-        )
+        return any(getattr(self, right) for right in LEVEL_DEPENDENT_MANAGEMENT_RIGHTS)
 
     def requires_full_admin_right_to_be_managed(self):
         # requires having: right_full_admin = True

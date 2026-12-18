@@ -2,9 +2,11 @@ import logging
 import os
 import hashlib
 import re
-from typing import Optional
+from typing import Optional, Union
 
 from django.conf import settings
+from django.db.models import CharField, Expression, F, Func, Q, QuerySet, Value
+from django.db.models.functions import Concat, Lower
 from django.utils.module_loading import import_string
 from rest_framework.exceptions import APIException
 
@@ -13,6 +15,25 @@ from accesses.services.accesses_syncer import AccessesSynchronizer
 from admin_cohort.apps import AdminCohortConfig
 
 logger = logging.getLogger(__name__)
+
+_ACCENTED = "ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝàáâãäåçèéêëìíîïñòóôõöùúûüýÿ"
+_UNACCENTED = "AAAAAACEEEEIIIINOOOOOUUUUYaaaaaaceeeeiiiinooooouuuuyy"
+_LIGATURES = (("Œ", "OE"), ("œ", "oe"), ("Æ", "AE"), ("æ", "ae"))
+_NOT_LETTERS_NOR_DIGITS = "[^a-z0-9]"
+
+
+def normalize_name(name: str) -> str:
+    name = name.translate(str.maketrans(_ACCENTED, _UNACCENTED))
+    for ligature, letters in _LIGATURES:
+        name = name.replace(ligature, letters)
+    return re.sub(_NOT_LETTERS_NOR_DIGITS, "", name.lower())
+
+
+def normalized_name_expression(expression: Union[Expression, F]) -> Expression:
+    expression = Func(expression, Value(_ACCENTED), Value(_UNACCENTED), function="TRANSLATE", output_field=CharField())
+    for ligature, letters in _LIGATURES:
+        expression = Func(expression, Value(ligature), Value(letters), function="REPLACE", output_field=CharField())
+    return Func(Lower(expression), Value(_NOT_LETTERS_NOR_DIGITS), Value(""), Value("g"), function="REGEXP_REPLACE", output_field=CharField())
 
 
 class UsersService:
@@ -49,6 +70,24 @@ class UsersService:
         Profile.objects.create(user_id=user_id, is_active=True)
         if os.environ.get("SYNC_USER_ACCESSES", False):
             AccessesSynchronizer().sync_accesses(target_user=user_id)
+
+    @staticmethod
+    def filter_exact_match(queryset: QuerySet, term: str) -> QuerySet:
+        name = normalize_name(term)
+        if not name:
+            return queryset.none()
+        term = term.strip()
+        return (
+            queryset.annotate(
+                lastname_key=normalized_name_expression(F("lastname")),
+                first_last_key=normalized_name_expression(Concat(F("firstname"), Value(" "), F("lastname"), output_field=CharField())),
+                last_first_key=normalized_name_expression(Concat(F("lastname"), Value(" "), F("firstname"), output_field=CharField())),
+            )
+            .filter(
+                Q(username__iexact=term) | Q(email__iexact=term) | Q(lastname_key=name) | Q(first_last_key=name) | Q(last_first_key=name)
+            )
+            .order_by("lastname", "firstname", "username")
+        )
 
     @staticmethod
     def try_hooks(username: str) -> Optional[dict]:

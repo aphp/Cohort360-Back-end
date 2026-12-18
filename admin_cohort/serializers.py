@@ -80,6 +80,14 @@ class UserSerializer(serializers.ModelSerializer):
         ]
 
 
+class UserSearchResultSerializer(serializers.ModelSerializer):
+    display_name = serializers.CharField(read_only=True)
+
+    class Meta:
+        model = User
+        fields = ["username", "firstname", "lastname", "display_name"]
+
+
 class OnboardingSerializer(serializers.ModelSerializer):
     onboarding_step = serializers.IntegerField(min_value=0, max_value=User.ONBOARDING_TOTAL_STEPS)
 
