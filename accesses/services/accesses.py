@@ -164,11 +164,11 @@ class AccessesService:
         return self.get_user_valid_accesses(user=user).filter(q_allow_read_search_opposed_patient_data).exists()
 
     def can_user_manage_users(self, user: User) -> bool:
-        if "right_manage_users" in porthab_rights(user):
-            return True
         return self.get_user_valid_accesses(user=user).filter(role__right_manage_users=True).exists()
 
     def is_user_allowed_unlimited_patients_read(self, user: User) -> bool:
+        if "right_search_patients_unlimited" in porthab_rights(user):
+            return True
         return self.get_user_valid_accesses(user=user).filter(q_allow_unlimited_patients_search).exists()
 
     def get_user_data_accesses(self, user: User) -> QuerySet:

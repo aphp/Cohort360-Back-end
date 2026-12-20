@@ -55,9 +55,11 @@ class PorthabDataScopesTests(AccessesAppTestsBase):
             assert porthab_read_perimeter_ids(self.user_y) == (frozenset(), frozenset())
 
     def test_les_droits_de_donnees_sont_traduits(self):
-        groups = [f"/BBS_DA-N-EDS_DEV_APP_COHORT_{slug}" for slug in ("SEARCH_IPP", "SEARCH_OPPOSED", "EXPORT_CSV", "EXPORT_JUPYTER")]
+        slugs = ("SEARCH_IPP", "SEARCH_UNLIMITED", "SEARCH_OPPOSED", "EXPORT_CSV", "EXPORT_JUPYTER")
+        groups = [f"/BBS_DA-N-EDS_DEV_APP_COHORT_{slug}" for slug in slugs]
         assert rights_from_groups(groups) == {
             "right_search_patients_by_ipp",
+            "right_search_patients_unlimited",
             "right_search_opposed_patients",
             "right_export_csv_xlsx_nominative",
             "right_export_jupyter_nominative",
@@ -65,8 +67,8 @@ class PorthabDataScopesTests(AccessesAppTestsBase):
         }
 
     def test_le_role_port_hab_ne_porte_que_la_gestion(self):
-        role = porthab_role(with_grants(self.user_y, rights=("right_manage_users", "right_search_patients_by_ipp")))
-        assert role.right_manage_users
+        role = porthab_role(with_grants(self.user_y, rights=("right_full_admin", "right_search_patients_by_ipp")))
+        assert role.right_full_admin
         assert not role.right_search_patients_by_ipp
 
     @mock.patch("accesses.porthab.service_token", return_value="t")
