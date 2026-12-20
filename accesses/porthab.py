@@ -19,19 +19,18 @@ from admin_cohort.models import User
 logger = logging.getLogger(__name__)
 
 PORTHAB_ROLE_NAME = "Port'Hab"
+# READ_DATA n'a pas de droit Cohort360 : la lecture vient des groupes de périmètre _PER_.
 RIGHTS_BY_SLUG: dict[str, tuple[str, ...]] = {
     "FULL_ADMIN": ("right_full_admin",),
-    "MANAGE_USERS": ("right_manage_users",),
-    "MANAGE_DATALABS": ("right_manage_datalabs",),
-    "READ_DATALABS": ("right_read_datalabs",),
     "SEARCH_IPP": ("right_search_patients_by_ipp",),
+    "SEARCH_UNLIMITED": ("right_search_patients_unlimited",),
     "SEARCH_OPPOSED": ("right_search_opposed_patients",),
     "EXPORT_CSV": ("right_export_csv_xlsx_nominative",),
     "EXPORT_JUPYTER": ("right_export_jupyter_nominative", "right_export_jupyter_pseudonymized"),
 }
 RIGHTS_BY_CODE = {f"cohort.{slug.lower()}": rights for slug, rights in RIGHTS_BY_SLUG.items()}
 # Seuls ces droits forment le rôle Port'Hab ; les droits de données s'appliquent aux périmètres lus.
-MANAGEMENT_RIGHTS = frozenset({"right_full_admin", "right_manage_users", "right_manage_datalabs", "right_read_datalabs"})
+MANAGEMENT_RIGHTS = frozenset({"right_full_admin"})
 PERIMETER_TYPES_BY_PREFIX = {
     "APHP": "AP-HP",
     "GHU": "GHU",
