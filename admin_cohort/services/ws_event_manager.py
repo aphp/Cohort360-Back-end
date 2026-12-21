@@ -6,7 +6,7 @@ from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from channels.layers import get_channel_layer
 from pydantic import BaseModel, Field
 
-from admin_cohort.services.auth import auth_service
+from admin_cohort.services.auth import auth_service, describe_caller
 
 
 class WebSocketMessageType(StrEnum):
@@ -27,7 +27,10 @@ class HandshakeStatus(WebSocketMessage):
 class WebsocketManager(AsyncJsonWebsocketConsumer):
     @sync_to_async
     def authenticate_ws_request(self, token, auth_method, headers):
-        return auth_service.authenticate_ws_request(token, auth_method, headers)
+        # `headers` come from the message sent by the client, the User-Agent from the connection itself
+        user_agent = dict(self.scope.get("headers", [])).get(b"user-agent", b"").decode("latin-1")
+        caller = describe_caller(method="WS", path=self.scope.get("path", ""), user_agent=user_agent)
+        return auth_service.authenticate_ws_request(token, auth_method, headers, caller=caller)
 
     async def connect(self):
         await self.accept()
