@@ -5,6 +5,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from exporters.enums import ExportTypes
+from exporters.failure_descriptions import describe_failure
 
 CSV = ExportTypes.CSV.value
 HIVE = ExportTypes.HIVE.value
@@ -78,7 +79,14 @@ def split_failure_reason(reason: str) -> dict[str, str]:
 
 def export_failed_notif_for_admins(**kwargs):
     # `error_message` is kept: the templates are deployed separately (ops) and may still use it
-    context = {**BASE_CONTEXT, **kwargs, **split_failure_reason(kwargs.get("error_message") or ""), "recipient_name": "Admin"}
+    reason = kwargs.get("error_message") or ""
+    context = {
+        **BASE_CONTEXT,
+        **kwargs,
+        **split_failure_reason(reason),
+        "error_description": describe_failure(reason),
+        "recipient_name": "Admin",
+    }
     # same environment prefix as Django's error emails to ADMINS, to tell at a glance whether it is urgent
     subject = f"{settings.EMAIL_SUBJECT_PREFIX}Demande d'export échouée"
     if kwargs.get("cohort_id"):
