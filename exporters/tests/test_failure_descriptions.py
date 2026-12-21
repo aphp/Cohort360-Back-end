@@ -26,13 +26,17 @@ EXAMPLES = (
     ),
     (
         f'{TRACKING} status failed (API status: Failure): Error from server (NotFound): pods "some-driver" not found',
-        "Le job s'est arrêté brutalement",
+        "Le job s'est arrêté brutalement : son pod Kubernetes `some-driver` (driver Spark)",
     ),
     # the unreachable service is not the DataExporter itself
     (
         f"{TRACKING} status failed (API status: FinishedWithError): Export of table 'T' failed "
         "(cause: HttpHostConnectException: Connect to http://catalog.example:8181 failed: Connection refused)",
-        "Le job n'a pas pu joindre un service dont il dépend",
+        "Le job n'a pas pu joindre un service dont il dépend : `http://catalog.example:8181`. Transmettre cette adresse",
+    ),
+    (
+        f"{TRACKING} status failed (API status: Failure): SocketTimeoutException: Read timed out",
+        "Le job n'a pas pu joindre un service dont il dépend. ",
     ),
     (f"{RIGHTS} Granting rights did not succeed: chown: invalid user: 'someone'", "Le compte Unix"),
     (f"{LAUNCH} no job ID in the response: HTTP 200: queue is full", "Le service a répondu, mais sans lancer de job"),
@@ -40,8 +44,8 @@ EXAMPLES = (
     (f"{LAUNCH} HTTP 502: <html>502 Bad Gateway</html>", "Le service est indisponible"),
     (f"{LAUNCH} HTTP 503: Service Unavailable", "Le service est indisponible"),
     (f"{RIGHTS} HTTP 500: Internal Server Error", "Le service a rencontré une erreur interne"),
-    (f"{LAUNCH} HTTP 401: Unauthorized", "Accès refusé"),
-    (f"{SUBSET} Cohort subset `1` for table `note` has failed: Query Executor answered 403: Forbidden", "Accès refusé"),
+    (f"{LAUNCH} HTTP 401: Unauthorized", "Accès refusé : le token"),
+    (f"{SUBSET} Cohort subset `1` for table `note` has failed: Query Executor answered 403: Forbidden", "Accès refusé : la session de l'utilisateur"),
     (f"{LAUNCH} HTTP 404: Not Found", "L'adresse appelée n'existe pas"),
     (f"{LAUNCH} HTTP 400: invalid yaml", "Le service a refusé la demande"),
     (f"{LAUNCH} HTTP 422: Unprocessable Entity", "Le service a refusé la demande"),
@@ -60,8 +64,27 @@ class TestFailureDescriptions(SimpleTestCase):
 
     def test_each_description_has_an_example(self):
         # an entry never reached is hidden by a more generic one above it, or lacks its example
-        described = {describe_failure(reason) for reason, _ in EXAMPLES}
-        self.assertEqual({d.description for d in FAILURE_DESCRIPTIONS} - described, set())
+        described = [describe_failure(reason) for reason, _ in EXAMPLES]
+        for failure in FAILURE_DESCRIPTIONS:
+            with self.subTest(pattern=failure.pattern):
+                # up to the first value taken from the message, e.g. `{pod}`
+                start = failure.explanation.split("{")[0]
+                self.assertTrue(any(d.startswith(start) for d in described))
+
+    def test_the_explanation_is_followed_by_what_to_do_and_who_to_warn(self):
+        explanation = "Le service n'a pas répondu à temps : il est indisponible ou surchargé."
+        for step, team in (
+            (SUBSET, "ISD"),
+            (LAUNCH, "ISD"),
+            (RIGHTS, "SAT/ISD"),
+            # this step calls the Hadoop API too
+            ("[Finalisation - droits datalab]", "SAT/ISD"),
+            ("[Some new service - some step]", "D&P"),
+            ("", "D&P"),
+        ):
+            with self.subTest(step=step):
+                expected = f"{explanation} Relancer l'export ; si l'erreur persiste, prévenir l'équipe {team}."
+                self.assertEqual(describe_failure(f"{step} HTTP 504: some body"), expected)
 
     def test_unknown_failures_have_no_description(self):
         for reason in ("", f"{TRACKING} status failed (API status: FinishedWithError): head of empty array"):
