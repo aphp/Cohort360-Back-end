@@ -20,9 +20,9 @@ class FailureDescription(NamedTuple):
 TEAMS = {
     "Query Executor": "ISD",
     DATA_EXPORTER: "ISD",
-    HADOOP_API: "SAT/ISD",
-    # this step calls the Hadoop API but is not named after it (see `ExportThirdPartyStep.DATALAB_RIGHTS`)
-    "Finalisation": "SAT/ISD",
+    HADOOP_API: "ISD",
+    # datalab rights: this step calls the Hadoop API too, but another team handles it (see `ExportThirdPartyStep.DATALAB_RIGHTS`)
+    "Finalisation": "SAT",
 }
 DEFAULT_TEAM = "D&P"
 
