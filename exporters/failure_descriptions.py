@@ -7,7 +7,7 @@ The first pattern found in the failure reason wins: keep the specific cases abov
 import re
 from typing import NamedTuple
 
-from exporters.enums import DATA_EXPORTER, HADOOP_API
+from exporters.enums import DATA_EXPORTER, FINALISATION, HADOOP_API, QUERY_EXECUTOR
 
 
 class FailureDescription(NamedTuple):
@@ -18,11 +18,11 @@ class FailureDescription(NamedTuple):
 
 # team in charge of each service named in the failure reasons
 TEAMS = {
-    "Query Executor": "ISD",
+    QUERY_EXECUTOR: "ISD",
     DATA_EXPORTER: "ISD",
     HADOOP_API: "ISD",
     # datalab rights: this step calls the Hadoop API too, but another team handles it (see `ExportThirdPartyStep.DATALAB_RIGHTS`)
-    "Finalisation": "SAT",
+    FINALISATION: "SAT",
 }
 DEFAULT_TEAM = "D&P"
 
