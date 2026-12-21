@@ -82,10 +82,7 @@ class TestServiceExport(ExportsTests):
         ExportTable.objects.create(export=self.basic_export, name="note", cohort_result_subset=cr)
         export_service.check_all_cohort_subsets_created(export=self.basic_export)
         self.assertEqual(self.basic_export.request_job_status, JobStatus.failed.value)
-        self.assertEqual(
-            self.basic_export.request_job_fail_msg,
-            f"[Query Executor - cohort subset creation] Cohort subset `{cr.pk}` for table `note` is empty: no data to export",
-        )
+        self.assertEqual(self.basic_export.request_job_fail_msg, "Aucune donnée à exporter pour la table `note` : la cohorte filtrée est vide")
         mock_notify_export_failed_task.assert_called_once()
         mock_launch_export_task.assert_not_called()
 
