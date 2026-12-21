@@ -18,12 +18,12 @@ class TestExportThirdPartyError(SimpleTestCase):
     def test_message_names_the_service_and_the_step(self):
         # ref #3907: the admins must know, without reading the code, which service and which step failed
         error = ExportThirdPartyError(step=ExportThirdPartyStep.EXPORT_REQUEST, cause=self.error_with_status(status.HTTP_502_BAD_GATEWAY))
-        self.assertEqual(str(error), "[DataExporter - job launch (POST /yaml)] HTTP 502: some body")
+        self.assertEqual(str(error), "[DataExporter - lancement du job (POST /yaml)] HTTP 502: some body")
 
     def test_message_names_the_tracked_job(self):
         # ticket example: "[DataExporter - suivi du job <id> (GET /task_status)] statut failed"
         error = ExportThirdPartyError(ExportThirdPartyStep.EXPORT_JOB_TRACKING, RequestException("status failed"), job_id="job-id")
-        self.assertEqual(str(error), "[DataExporter - job job-id tracking (GET /task_status)] status failed")
+        self.assertEqual(str(error), "[DataExporter - suivi du job job-id (GET /task_status)] status failed")
 
     def test_keeps_the_response_of_the_cause(self):
         cause = self.error_with_status(status.HTTP_500_INTERNAL_SERVER_ERROR)

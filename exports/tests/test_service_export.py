@@ -55,7 +55,7 @@ class TestServiceExport(ExportsTests):
         export_service.check_all_cohort_subsets_created(export=self.basic_export)
         self.assertEqual(
             self.basic_export.request_job_fail_msg,
-            f"[Query Executor - cohort subset creation] Cohort subset `{cr.pk}` for table `drug_exposure` has failed: Spark job failed",
+            f"[Query Executor - création de la sous-cohorte] Cohort subset `{cr.pk}` for table `drug_exposure` has failed: Spark job failed",
         )
 
     @mock.patch("exports.services.export.launch_export_task.delay")
@@ -84,7 +84,7 @@ class TestServiceExport(ExportsTests):
         self.assertEqual(self.basic_export.request_job_status, JobStatus.failed.value)
         self.assertEqual(
             self.basic_export.request_job_fail_msg,
-            "[Query Executor - cohort subset creation] Aucune donnée à exporter pour la table `note` : la cohorte filtrée est vide",
+            "[Query Executor - création de la sous-cohorte] Aucune donnée à exporter pour la table `note` : la cohorte filtrée est vide",
         )
         mock_notify_export_failed_task.assert_called_once()
         mock_launch_export_task.assert_not_called()

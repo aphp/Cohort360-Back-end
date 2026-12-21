@@ -132,7 +132,7 @@ class TestHiveExporter(ExportersTestBase):
         self.mock_hadoop_api.get_export_logs.return_value = {"task_status": "FinishedWithError"}
         with self.assertRaises(ExportThirdPartyError) as ctx:
             self.exporter.prepare_db(export=self.hive_export)
-        reason = "[Hadoop API - Hive DB creation] status failed (API status: FinishedWithError): no cause found in the job logs"
+        reason = "[Hadoop API - création de la base Hive] status failed (API status: FinishedWithError): no cause found in the job logs"
         self.assertEqual(str(ctx.exception), reason)
 
     @mock.patch("exporters.exporters.base_exporter.time.sleep")
@@ -142,7 +142,7 @@ class TestHiveExporter(ExportersTestBase):
         self.mock_hadoop_api.change_db_ownership.side_effect = ReadTimeout("Read timed out")
         with self.assertRaises(ExportThirdPartyError) as ctx:
             self.exporter.prepare_db(export=self.hive_export)
-        self.assertEqual(str(ctx.exception), "[Hadoop API - rights on the DB] Read timed out")
+        self.assertEqual(str(ctx.exception), "[Hadoop API - droits sur la base] Read timed out")
 
     def test_failed_datalab_rights_are_named_as_such(self):
         # the same Hadoop call as for the technical user, at another step: the step tells them apart
@@ -150,13 +150,14 @@ class TestHiveExporter(ExportersTestBase):
         with self.assertRaises(ExportThirdPartyError) as ctx:
             self.exporter.conclude_export(export=self.hive_export)
         self.assertEqual(ctx.exception.step, ExportThirdPartyStep.DATALAB_RIGHTS)
+        self.assertTrue(str(ctx.exception).startswith("[Finalisation - droits datalab] "))
 
     @mock.patch.object(HiveExporter, "mark_export_as_failed")
     @mock.patch.object(HiveExporter, "confirm_export_received")
     def test_handle_export_reports_the_failing_preparation_step(self, mock_confirm, mock_mark_failed):
         self.mock_hadoop_api.create_db.side_effect = ReadTimeout("Read timed out")
         self.exporter.handle_export(export=self.hive_export)
-        mock_mark_failed.assert_called_once_with(export=self.hive_export, reason="[Hadoop API - Hive DB creation] Read timed out")
+        mock_mark_failed.assert_called_once_with(export=self.hive_export, reason="[Hadoop API - création de la base Hive] Read timed out")
 
     @mock.patch("exporters.exporters.base_exporter.BaseExporter.handle_export")
     @mock.patch.object(HiveExporter, "prepare_db")
