@@ -81,6 +81,13 @@ class UserViewSet(RequestLogMixin, viewsets.ModelViewSet):
             return False
         return not self.can_list_users
 
+    def cache_key_parts(self) -> tuple:
+        """
+        The list depends on the caller's rights. A role edited or an access expired clears no cache of the users,
+        so the mode is in the key: a user who lost the right is not served the full list from the cache
+        """
+        return ("exact" if self.exact_match_only else "full",)
+
     def get_serializer_class(self):
         if self.exact_match_only:
             return UserSearchResultSerializer
