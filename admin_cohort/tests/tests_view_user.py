@@ -5,6 +5,7 @@ from unittest import mock
 from django.utils import timezone
 from django.conf import settings
 from rest_framework import status
+from rest_framework.request import Request
 from rest_framework.test import APIClient, force_authenticate
 
 from accesses.models import Access, Role, Perimeter, Profile
@@ -12,6 +13,7 @@ from accesses.porthab import PorthabGrants, apply_grants
 from admin_cohort.exceptions import ServerError
 from admin_cohort.models import User
 from admin_cohort.tests.tests_tools import BaseTests
+from admin_cohort.tools.cache import construct_cache_key
 from admin_cohort.views import UserViewSet
 
 USERS_URL = "/users"
@@ -542,3 +544,19 @@ class UserListingRightsTests(UserTests):
         porthab_admin = User.objects.create(username="9999999", firstname="Porthab", lastname="ADMIN", email="porthab.admin@aphp.fr")
         apply_grants(porthab_admin, PorthabGrants(rights=frozenset({"right_full_admin"}), data_scopes=frozenset()))
         self.assertEqual(self._get(porthab_admin, f"{USERS_URL}/{self.user1.username}/check/").status_code, status.HTTP_200_OK)
+
+    def _list_cache_key(self, user: User) -> str:
+        request = Request(self.factory.get(f"{USERS_URL}/", {"search": "USER0"}))
+        request.user = user
+        view = UserViewSet()
+        view.action, view.request = "list", request
+        return construct_cache_key(view_instance=view, view_method=UserViewSet.list, request=request)
+
+    def test_list_cache_key_follows_the_listing_right(self):
+        # editing a role clears no cache of the users: the key itself must change with the right
+        full_key = self._list_cache_key(self.flags_manager)
+        self.assertTrue(full_key.endswith(".full.search=USER0"), full_key)
+        Role.objects.filter(name="Feature flags role").update(right_manage_feature_flags=False)
+        exact_key = self._list_cache_key(self.flags_manager)
+        self.assertNotEqual(full_key, exact_key)
+        self.assertIn(".UserViewSet.list.", exact_key)  # still cleared by invalidate_cache("User")

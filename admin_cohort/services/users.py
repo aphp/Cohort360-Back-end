@@ -2,7 +2,7 @@ import logging
 import os
 import hashlib
 import re
-from typing import Optional, Union
+from typing import Optional
 
 from django.conf import settings
 from django.db.models import CharField, Expression, F, Func, Q, QuerySet, Value
@@ -29,7 +29,7 @@ def normalize_name(name: str) -> str:
     return re.sub(_NOT_LETTERS_NOR_DIGITS, "", name.lower())
 
 
-def normalized_name_expression(expression: Union[Expression, F]) -> Expression:
+def normalized_name_expression(expression: Expression | F) -> Expression:
     expression = Func(expression, Value(_ACCENTED), Value(_UNACCENTED), function="TRANSLATE", output_field=CharField())
     for ligature, letters in _LIGATURES:
         expression = Func(expression, Value(ligature), Value(letters), function="REPLACE", output_field=CharField())

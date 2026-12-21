@@ -4,7 +4,6 @@ from rest_framework.permissions import OR as DRF_OR, IsAuthenticated, SAFE_METHO
 
 from accesses.permissions import can_user_manage_users
 from accesses.services.accesses import accesses_service
-from admin_cohort.models import User
 
 ROLLOUT_USERNAME = os.environ.get("ROLLOUT_USERNAME", "ROLLOUT_PIPELINE")
 
@@ -44,8 +43,6 @@ class UsersPermission(IsAuthenticated):
         return request.method in ("POST", "PATCH") and can_user_manage_users(request.user)
 
     def has_object_permission(self, request, view, obj):
-        if request.method == "GET" and getattr(view, "action", None) == "retrieve" and isinstance(obj, User):
-            return obj.pk == request.user.pk or accesses_service.user_can_list_users(request.user)
         return self.has_permission(request, view)
 
 
