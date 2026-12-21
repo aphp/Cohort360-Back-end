@@ -158,7 +158,7 @@ class ExportService:
             cohort_subset_status = subset.request_job_status
             if cohort_subset_status == JobStatus.failed:
                 # same "[service - step]" format as the exporters app, which this app must not depend on (opt-in app)
-                failure_reason = f"[Query Executor - cohort subset creation] Cohort subset `{subset.pk}` for table `{table.name}` has failed"
+                failure_reason = f"[Query Executor - création de la sous-cohorte] Cohort subset `{subset.pk}` for table `{table.name}` has failed"
                 if subset.request_job_fail_msg:
                     failure_reason = f"{failure_reason}: {subset.request_job_fail_msg}"
                 logger.info(f"Export[{export.uuid}]: Aborting export - {failure_reason}")
@@ -170,7 +170,8 @@ class ExportService:
             # An empty subset would make the data-exporter fail with `CohortNotExist`: abort before launching it
             if subset.dated_measure is not None and subset.dated_measure.measure == 0:
                 failure_reason = (
-                    f"[Query Executor - cohort subset creation] Aucune donnée à exporter pour la table `{table.name}` : la cohorte filtrée est vide"
+                    "[Query Executor - création de la sous-cohorte] "
+                    f"Aucune donnée à exporter pour la table `{table.name}` : la cohorte filtrée est vide"
                 )
                 logger.info(f"Export[{export.uuid}]: Aborting export - {failure_reason}")
                 ExportManager().mark_as_failed(export=export, reason=failure_reason)

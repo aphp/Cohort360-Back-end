@@ -33,13 +33,13 @@ class ExportThirdPartyStep(Enum):
     (cohort subsets, tables creation, notifications) are not listed.
     """
 
-    # labels follow the ticket's examples (gestion-de-projet#3907); `{job_id}` is filled in when the step fails
-    HIVE_DB_CREATION = (HADOOP_API, "Hive DB creation")
-    TECHNICAL_USER_RIGHTS = (HADOOP_API, "rights on the DB")
-    EXPORT_REQUEST = (DATA_EXPORTER, "job launch (POST /yaml)")
-    EXPORT_JOB_TRACKING = (DATA_EXPORTER, "job {job_id} tracking (GET /task_status)")
-    # the ticket names this step "Finalisation": the service to notify is the Hadoop API
-    DATALAB_RIGHTS = (HADOOP_API, "finalization, datalab rights")
+    # labels are the ones of the ticket (gestion-de-projet#3907); `{job_id}` is filled in when the step fails
+    HIVE_DB_CREATION = (HADOOP_API, "création de la base Hive")
+    TECHNICAL_USER_RIGHTS = (HADOOP_API, "droits sur la base")
+    EXPORT_REQUEST = (DATA_EXPORTER, "lancement du job (POST /yaml)")
+    EXPORT_JOB_TRACKING = (DATA_EXPORTER, "suivi du job {job_id} (GET /task_status)")
+    # named "Finalisation" as asked in the ticket, although the called service is the Hadoop API
+    DATALAB_RIGHTS = ("Finalisation", "droits datalab")
 
     def __init__(self, service: str, label: str):
         self.service = service

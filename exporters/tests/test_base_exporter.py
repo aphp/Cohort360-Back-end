@@ -118,7 +118,8 @@ class TestBaseExporter(ExportersTestBase):
             self.exporter.handle_export(export=export, params={})
 
         mock_wait.assert_not_called()
-        mock_failed.assert_called_once_with(export=export, reason="[DataExporter - job launch (POST /yaml)] HTTP 502: <html>502 Bad Gateway</html>")
+        reason = "[DataExporter - lancement du job (POST /yaml)] HTTP 502: <html>502 Bad Gateway</html>"
+        mock_failed.assert_called_once_with(export=export, reason=reason)
 
     @mock.patch.object(BaseExporter, "mark_export_as_failed")
     @mock.patch.object(BaseExporter, "wait_for_export_job", side_effect=RequestException("status failed (API status: FinishedWithError)"))
@@ -126,7 +127,7 @@ class TestBaseExporter(ExportersTestBase):
     def test_handle_export_reports_job_failure_as_a_tracking_step_failure(self, mock_send, mock_wait, mock_failed):
         export = self._build_datalab_export(patient_table_name="Patient")
         self.exporter.handle_export(export=export, params={})
-        reason = "[DataExporter - job job-id tracking (GET /task_status)] status failed (API status: FinishedWithError)"
+        reason = "[DataExporter - suivi du job job-id (GET /task_status)] status failed (API status: FinishedWithError)"
         mock_failed.assert_called_once_with(export=export, reason=reason)
 
     def test_the_innermost_export_step_names_the_failure(self):
