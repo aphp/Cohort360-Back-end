@@ -67,7 +67,9 @@ def split_failure_reason(reason: str) -> dict[str, str]:
 
     A status code found further in the message is shown too, but the details then keep the whole sentence.
     """
-    step, details = re.fullmatch(r"(\[[^\]]+\])?\s*(.*)", reason, flags=re.DOTALL).groups(default="")
+    step_match = re.match(r"\[[^\]]+\]", reason)
+    step = step_match.group() if step_match else ""
+    details = reason[len(step) :].lstrip()
     code = re.search(r"\bHTTP \d{3}(?=: )", details)
     if code and code.start() == 0:
         details = details[code.end() + 2 :]
