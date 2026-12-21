@@ -101,3 +101,4 @@ class TestNotifyingTasks(ExportersTestBase):
         self.assertEqual(context["error_step"], "[Hadoop API - droits sur la base]")
         self.assertEqual(context["error_code"], "HTTP 500")
         self.assertEqual(context["error_details"], "some body")
+        self.assertEqual(context["error_description"], "Le service a rencontré une erreur interne : consulter ses logs.")
