@@ -342,6 +342,15 @@ class JWTAuth(Auth):
             raise ServerError(f"Error generating system token: {e}")
 
 
+def describe_caller(method: str, path: str, user_agent: Optional[str]) -> str:
+    """
+    Tells where a refused token comes from, for the error log.
+    `path` must come without its query string, which may hold a token. Both values are chosen by the caller:
+    `!r` keeps them on one line, and the length is limited.
+    """
+    return f"{method} {path[:200]!r}, User-Agent: {(user_agent or '-')[:200]!r}"
+
+
 class AuthService:
     authenticators = {settings.JWT_AUTH_MODE: JWTAuth(), **({settings.OIDC_AUTH_MODE: OIDCAuth()} if settings.ENABLE_OIDC_AUTH else {})}
     applicative_users = {env("ROLLOUT_TOKEN", default=""): env("ROLLOUT_USERNAME", default="ROLLOUT_PIPELINE"), **extra_applicative_users}
@@ -390,7 +399,9 @@ class AuthService:
         authenticator = self._get_authenticator(auth_method)
         authenticator.logout(request.data, access_token or "")
 
-    def authenticate_request(self, token: str, auth_method: str, headers: Dict[str, str]) -> Optional[Tuple[User, str]]:
+    def authenticate_request(
+        self, token: str, auth_method: str, headers: Dict[str, str], caller: str = "unknown caller"
+    ) -> Optional[Tuple[User, str]]:
         if token is None:
             return None
         try:
@@ -411,7 +422,7 @@ class AuthService:
             logger.info(f"Error authenticating request: {e}")
             return None
         except (InvalidTokenError, ValueError, User.DoesNotExist) as e:
-            logger.error(f"Error authenticating request: {e}")
+            logger.error(f"Error authenticating request: {e} ({caller})")
             return None
 
     def authenticate_http_request(self, request) -> Optional[Tuple[User, str]]:
@@ -421,10 +432,11 @@ class AuthService:
             return applicative_user, token
         if token is None or auth_method is None:
             return None
-        return self.authenticate_request(token=token, auth_method=auth_method, headers=request.headers)
+        caller = describe_caller(method=request.method, path=request.path, user_agent=request.headers.get("User-Agent"))
+        return self.authenticate_request(token=token, auth_method=auth_method, headers=request.headers, caller=caller)
 
-    def authenticate_ws_request(self, token: str, auth_method: str, headers: Dict[str, str]) -> Optional[User]:
-        res = self.authenticate_request(token=token, auth_method=auth_method, headers=headers)
+    def authenticate_ws_request(self, token: str, auth_method: str, headers: Dict[str, str], caller: str = "unknown caller") -> Optional[User]:
+        res = self.authenticate_request(token=token, auth_method=auth_method, headers=headers, caller=caller)
         if res is not None:
             return res[0]
         logger.info("Error authenticating WS request")
