@@ -21,8 +21,11 @@ class ExportTypes(Enum):
         return self.allow_download
 
 
+# services named in the failure reasons: `[service - step] cause`
+QUERY_EXECUTOR = "Query Executor"
 HADOOP_API = "Hadoop API"
 DATA_EXPORTER = "DataExporter"
+FINALISATION = "Finalisation"
 
 
 class ExportThirdPartyStep(Enum):
@@ -39,7 +42,7 @@ class ExportThirdPartyStep(Enum):
     EXPORT_REQUEST = (DATA_EXPORTER, "lancement du job (POST /yaml)")
     EXPORT_JOB_TRACKING = (DATA_EXPORTER, "suivi du job {job_id} (GET /task_status)")
     # named "Finalisation" as asked in the ticket, although the called service is the Hadoop API
-    DATALAB_RIGHTS = ("Finalisation", "droits datalab")
+    DATALAB_RIGHTS = (FINALISATION, "droits datalab")
 
     def __init__(self, service: str, label: str):
         self.service = service
