@@ -76,9 +76,9 @@ class TestFailureDescriptions(SimpleTestCase):
         for step, team in (
             (SUBSET, "ISD"),
             (LAUNCH, "ISD"),
-            (RIGHTS, "SAT/ISD"),
-            # this step calls the Hadoop API too
-            ("[Finalisation - droits datalab]", "SAT/ISD"),
+            (RIGHTS, "ISD"),
+            # this step calls the Hadoop API too, but another team handles it
+            ("[Finalisation - droits datalab]", "SAT"),
             ("[Some new service - some step]", "D&P"),
             ("", "D&P"),
         ):
