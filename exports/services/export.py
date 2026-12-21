@@ -169,7 +169,9 @@ class ExportService:
                 return
             # An empty subset would make the data-exporter fail with `CohortNotExist`: abort before launching it
             if subset.dated_measure is not None and subset.dated_measure.measure == 0:
-                failure_reason = f"Aucune donnée à exporter pour la table `{table.name}` : la cohorte filtrée est vide"
+                failure_reason = (
+                    f"[Query Executor - cohort subset creation] Aucune donnée à exporter pour la table `{table.name}` : la cohorte filtrée est vide"
+                )
                 logger.info(f"Export[{export.uuid}]: Aborting export - {failure_reason}")
                 ExportManager().mark_as_failed(export=export, reason=failure_reason)
                 return
