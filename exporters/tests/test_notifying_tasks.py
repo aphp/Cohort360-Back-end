@@ -11,6 +11,7 @@ from exporters.notifications import (
     hive_export_succeeded,
     export_failed_notif_for_owner,
     export_failed_notif_for_admins,
+    split_failure_reason,
 )
 
 from exporters.tasks import notify_export_received, notify_export_succeeded, notify_export_failed
@@ -76,3 +77,27 @@ class TestNotifyingTasks(ExportersTestBase):
     @override_settings(EMAIL_SUBJECT_PREFIX="[PROD] ", ADMINS=[("Admin", "admin@example.com")])
     def test_admins_failure_email_subject_without_cohort(self):
         self.assertEqual(export_failed_notif_for_admins(cohort_id=None)["subject"], "[PROD] Demande d'export échouée")
+
+    def test_failure_reason_is_split_for_the_admins_email(self):
+        step = "[DataExporter - lancement du job (POST /yaml)]"
+        html = "<html>\n<h1>504 Gateway Time-out</h1>\n</html>"
+        lost_job = "status unknown after 5 attempts: HTTP 502: Bad Gateway"
+        for reason, expected in (
+            (f"{step} HTTP 504: {html}\n", (step, "HTTP 504", html)),
+            (f"{step} HTTP 504: ", (step, "HTTP 504", "")),
+            (f"{step} Read timed out", (step, "", "Read timed out")),
+            (f"{step} {lost_job}", (step, "HTTP 502", lost_job)),
+            ("no step [here]", ("", "", "no step [here]")),
+            ("", ("", "", "")),
+        ):
+            with self.subTest(reason=reason):
+                self.assertEqual(tuple(split_failure_reason(reason).values()), expected)
+
+    @override_settings(ADMINS=[("Admin", "admin@example.com")])
+    def test_admins_failure_email_context_has_the_split_and_the_whole_reason(self):
+        reason = "[Hadoop API - droits sur la base] HTTP 500: some body"
+        context = export_failed_notif_for_admins(error_message=reason)["context"]
+        self.assertEqual(context["error_message"], reason)
+        self.assertEqual(context["error_step"], "[Hadoop API - droits sur la base]")
+        self.assertEqual(context["error_code"], "HTTP 500")
+        self.assertEqual(context["error_details"], "some body")

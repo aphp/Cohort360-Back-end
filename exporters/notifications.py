@@ -1,3 +1,4 @@
+import re
 from datetime import timedelta
 
 from django.conf import settings
@@ -61,8 +62,21 @@ def export_failed_notif_for_owner(**kwargs):
     }
 
 
+def split_failure_reason(reason: str) -> dict[str, str]:
+    """Splits `[service - step] HTTP 504: details` for the email layout; a missing part is left empty.
+
+    A status code found further in the message is shown too, but the details then keep the whole sentence.
+    """
+    step, details = re.fullmatch(r"(\[[^\]]+\])?\s*(.*)", reason, flags=re.DOTALL).groups(default="")
+    code = re.search(r"\bHTTP \d{3}(?=: )", details)
+    if code and code.start() == 0:
+        details = details[code.end() + 2 :]
+    return {"error_step": step, "error_code": code.group() if code else "", "error_details": details.strip()}
+
+
 def export_failed_notif_for_admins(**kwargs):
-    context = {**BASE_CONTEXT, **kwargs, "recipient_name": "Admin"}
+    # `error_message` is kept: the templates are deployed separately (ops) and may still use it
+    context = {**BASE_CONTEXT, **kwargs, **split_failure_reason(kwargs.get("error_message") or ""), "recipient_name": "Admin"}
     # same environment prefix as Django's error emails to ADMINS, to tell at a glance whether it is urgent
     subject = f"{settings.EMAIL_SUBJECT_PREFIX}Demande d'export échouée"
     if kwargs.get("cohort_id"):
