@@ -474,10 +474,10 @@ class AuthServiceTests(TestCase):
         mock_user = MagicMock(spec=User)
         mock_authenticate_request.return_value = (mock_user, "some_token")
 
-        user = service.authenticate_ws_request(token="some_token", auth_method="some_method", headers={})
+        user = service.authenticate_ws_request(token="some_token", auth_method="some_method", headers={}, caller="some caller")
 
         self.assertEqual(user, mock_user)
-        mock_authenticate_request.assert_called_once_with(token="some_token", auth_method="some_method", headers={})
+        mock_authenticate_request.assert_called_once_with(token="some_token", auth_method="some_method", headers={}, caller="some caller")
 
     @mock.patch.object(AuthService, "authenticate_request")
     def test_authenticate_ws_request_failure(self, mock_authenticate_request):
@@ -488,8 +488,8 @@ class AuthServiceTests(TestCase):
         mock_authenticate_request.return_value = None
 
         with self.assertLogs("admin_cohort.services.auth", level="INFO") as cm:
-            user = service.authenticate_ws_request(token="some_token", auth_method="some_method", headers={})
+            user = service.authenticate_ws_request(token="some_token", auth_method="some_method", headers={}, caller="some caller")
             self.assertIn("Error authenticating WS request", cm.output[0])
 
         self.assertIsNone(user)
-        mock_authenticate_request.assert_called_once_with(token="some_token", auth_method="some_method", headers={})
+        mock_authenticate_request.assert_called_once_with(token="some_token", auth_method="some_method", headers={}, caller="some caller")
