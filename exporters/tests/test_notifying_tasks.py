@@ -82,11 +82,14 @@ class TestNotifyingTasks(ExportersTestBase):
         step = "[DataExporter - lancement du job (POST /yaml)]"
         html = "<html>\n<h1>504 Gateway Time-out</h1>\n</html>"
         lost_job = "status unknown after 5 attempts: HTTP 502: Bad Gateway"
+        subset_step = "[Query Executor - création de la sous-cohorte]"
+        failed_subset = "Cohort subset `1` for table `note` has failed: Query Executor answered 504: Gateway Time-out"
         for reason, expected in (
             (f"{step} HTTP 504: {html}\n", (step, "HTTP 504", html)),
             (f"{step} HTTP 504: ", (step, "HTTP 504", "")),
             (f"{step} Read timed out", (step, "", "Read timed out")),
             (f"{step} {lost_job}", (step, "HTTP 502", lost_job)),
+            (f"{subset_step} {failed_subset}", (subset_step, "HTTP 504", failed_subset)),
             ("no step [here]", ("", "", "no step [here]")),
             ("", ("", "", "")),
         ):

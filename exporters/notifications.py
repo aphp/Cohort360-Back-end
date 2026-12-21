@@ -66,15 +66,16 @@ def export_failed_notif_for_owner(**kwargs):
 def split_failure_reason(reason: str) -> dict[str, str]:
     """Splits `[service - step] HTTP 504: details` for the email layout; a missing part is left empty.
 
-    A status code found further in the message is shown too, but the details then keep the whole sentence.
+    A status code found further in the message (`status unknown after 5 attempts: HTTP 502: ...`,
+    `Query Executor answered 504: ...`) is shown too, but the details then keep the whole sentence.
     """
     step_match = re.match(r"\[[^\]]+\]", reason)
     step = step_match.group() if step_match else ""
     details = reason[len(step) :].lstrip()
-    code = re.search(r"\bHTTP \d{3}(?=: )", details)
+    code = re.search(r"\b(?:HTTP|answered) (\d{3})(?=: )", details)
     if code and code.start() == 0:
         details = details[code.end() + 2 :]
-    return {"error_step": step, "error_code": code.group() if code else "", "error_details": details.strip()}
+    return {"error_step": step, "error_code": f"HTTP {code.group(1)}" if code else "", "error_details": details.strip()}
 
 
 def export_failed_notif_for_admins(**kwargs):
