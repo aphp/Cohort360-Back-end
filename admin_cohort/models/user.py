@@ -1,3 +1,5 @@
+from typing import Optional
+
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.db import models
 
@@ -19,6 +21,8 @@ class User(AbstractBaseUser, BaseModel):
     onboarding_step = models.SmallIntegerField(default=0)
     onboarding_completed_at = models.DateTimeField(blank=True, null=True)
     charter_signed_at = models.DateTimeField(blank=True, null=True)
+
+    impersonated_by: Optional[str] = None
 
     def __str__(self):
         return f"{self.firstname} {self.lastname} ({self.username})"
