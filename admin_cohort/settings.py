@@ -233,9 +233,13 @@ REST_FRAMEWORK = {
 
 PAGINATION_MAX_LIMIT = 30_000
 
+IMPERSONATION_DOC = """**Impersonation**: with the `X-Impersonate: <username>` header, a full admin consults the data of another user, read-only.
+Any write is refused, as well as the download of an export file, with a `403` and the body `{"code": "impersonation_read_only", "detail": "..."}`.
+Only the patient count (`POST /cohort/dated-measures/`) and the logout (`POST /auth/logout/`) remain possible."""
+
 SPECTACULAR_SETTINGS = {
     "TITLE": TITLE,
-    "DESCRIPTION": DESCRIPTION,
+    "DESCRIPTION": f"{DESCRIPTION}\n\n{IMPERSONATION_DOC}",
     "VERSION": VERSION,
     "SERVE_AUTHENTICATION": [],
     "SERVE_INCLUDE_SCHEMA": False,

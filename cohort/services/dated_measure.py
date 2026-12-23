@@ -14,7 +14,9 @@ class DatedMeasureService(CommonService):
     def handle_count(self, dm: DatedMeasure, request) -> None:
         stage_details = request.data.get("stageDetails", None)
         auth_headers = get_authorization_header(request)
-        cancel_previous_count_jobs.s(dm_id=dm.uuid, cohort_counter_cls=self.operator_cls, auth_headers=auth_headers).apply_async()
+        if request.user.impersonated_by is None:
+            # an admin impersonating the user must not cancel the user's own running counts
+            cancel_previous_count_jobs.s(dm_id=dm.uuid, cohort_counter_cls=self.operator_cls, auth_headers=auth_headers).apply_async()
         try:
             count_cohort.s(
                 dm_id=dm.uuid,

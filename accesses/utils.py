@@ -21,6 +21,7 @@ def impersonate_hook(user: User, headers: Dict[str, str]) -> Optional[User]:
             except User.DoesNotExist:
                 logger.warning(f"Failed to impersonate inexistent user {impersonated}")
                 return user
+            impersonated_user.impersonated_by = user.username
             if settings.PORTHAB_RIGHTS_ENABLED:
                 try:
                     apply_grants(impersonated_user, fetch_porthab_grants(impersonated_user.username))
