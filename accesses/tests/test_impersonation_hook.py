@@ -75,16 +75,26 @@ class ImpersonationHookWithRequiredSessionTests(AccessesAppTestsBase):
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response.data["code"], "impersonation_session_invalid")
 
-    def test_a_full_request_without_session_gets_the_403_and_its_code_not_a_500(self):
+    def full_request(self):
         # goes through every middleware, including the logging one that also runs the post-auth hooks
         with mock.patch("admin_cohort.services.auth.JWTAuth.authenticate", return_value=self.admin.username):
-            response = self.client.get(
+            return self.client.get(
                 "/accesses/roles/",
                 HTTP_AUTHORIZATION="Bearer some_token",
                 **{f"HTTP_{settings.AUTHORIZATION_METHOD_HEADER}": settings.JWT_AUTH_MODE, "HTTP_X_IMPERSONATE": self.target.username},
             )
+
+    def test_a_full_request_without_session_gets_the_403_and_its_code_not_a_500(self):
+        response = self.full_request()
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response.json()["code"], "impersonation_session_invalid")
+        self.assertNotIn(settings.IMPERSONATION_EXPIRES_IN_HEADER, response.headers)
+
+    def test_a_full_request_with_a_session_gets_the_seconds_left(self):
+        impersonation_service.start(self.admin, self.target)
+        response = self.full_request()
+        self.assertEqual(response.status_code, 200)
+        self.assertGreater(int(response.headers[settings.IMPERSONATION_EXPIRES_IN_HEADER]), 14 * 60)
 
 
 @override_settings(IMPERSONATION_INACTIVITY_TIMEOUT=15, IMPERSONATION_SESSION_REQUIRED=False, PORTHAB_RIGHTS_ENABLED=False)
