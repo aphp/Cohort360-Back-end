@@ -63,6 +63,8 @@ class TestScrub(SimpleTestCase):
             ("GET /users/7069146/check/", "GET /users/[id]/check/"),
             ("https://fhir.test/fhir/Patient/abc-12?_text=dupont", "https://fhir.test/fhir/Patient/[id]"),
             ("POST /fhir/Patient/_search", "POST /fhir/Patient/_search"),
+            ("GET /applications/agents/7069146/rights/", "GET /applications/agents/[id]/rights/"),
+            ("GET /applications/agents/sap-g-eds-app/rights/", "GET /applications/agents/[id]/rights/"),
         ]
         for raw, expected in cases:
             with self.subTest(raw):

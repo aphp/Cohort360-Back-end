@@ -12,7 +12,7 @@ from sentry_sdk.integrations.redis import RedisIntegration
 UNTRACED_PATHS = ("/docs", "/health", "/metrics")
 
 _QUERY = re.compile(r"\?[^\s\"'<>)#]*")
-_USER_PATH = re.compile(r"(/users/)[^\s/?#\"'<>]+")
+_USER_PATH = re.compile(r"(/(?:users|agents)/)[^\s/?#\"'<>]+")
 _PATIENT_RESOURCE = re.compile(
     r"\b(patients?|encounter|documentreference|condition|procedure|claim|observation|imagingstudy|medication\w*|questionnaireresponse)"
     r"/(?![_$])[^\s/?#\"'<>]+",
