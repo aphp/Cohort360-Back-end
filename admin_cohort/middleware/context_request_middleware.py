@@ -30,8 +30,14 @@ def get_trace_id() -> str:
 def get_request_user_id(request) -> str:
     # /!\ local import to avoid Django's loading apps error: AppRegistryNotReady
     from admin_cohort.services.auth import auth_service
+    from rest_framework.exceptions import APIException
 
-    result = auth_service.authenticate_http_request(request)
+    try:
+        result = auth_service.authenticate_http_request(request)
+    except APIException:
+        # a post-auth hook refused the request (e.g. impersonation): DRF refuses it again with a proper response,
+        # raising here, outside DRF, would turn it into a 500
+        return auth_service.get_username_from_request(request) or ANONYMOUS
     if result is None:
         return ANONYMOUS
     user, _ = result

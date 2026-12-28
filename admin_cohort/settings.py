@@ -332,6 +332,8 @@ AUTHORIZATION_METHOD_HEADER = "AUTHORIZATIONMETHOD"
 TRACE_ID_HEADER = "X-Trace-Id"
 IMPERSONATING_HEADER = "X-Impersonate"
 IMPERSONATION_INACTIVITY_TIMEOUT = env.int("IMPERSONATION_INACTIVITY_TIMEOUT", default=15)  # in minutes
+# False: X-Impersonate without a session is still accepted, as before sessions existed (transition until the front opens sessions)
+IMPERSONATION_SESSION_REQUIRED = env.bool("IMPERSONATION_SESSION_REQUIRED", default=False)
 
 # CUSTOM EXCEPTION REPORTER
 DEFAULT_EXCEPTION_REPORTER_FILTER = "admin_cohort.tools.exception_report_filter.CustomExceptionReporterFilter"

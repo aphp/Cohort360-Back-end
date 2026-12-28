@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 
 from django.conf import settings
 from django.test import SimpleTestCase
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.test import APIRequestFactory
 
 from admin_cohort.middleware.context_request_middleware import (
@@ -50,6 +51,16 @@ class GetRequestUserIdTests(unittest.TestCase):
         user = MagicMock(username="alice")
         mock_auth.return_value = (user, "token")
         self.assertEqual(get_request_user_id(MagicMock()), "alice")
+
+    @patch("admin_cohort.services.auth.auth_service.get_username_from_request", return_value="alice")
+    @patch("admin_cohort.services.auth.auth_service.authenticate_http_request", side_effect=PermissionDenied())
+    def test_returns_token_username_when_a_hook_refuses(self, _, __):
+        self.assertEqual(get_request_user_id(MagicMock()), "alice")
+
+    @patch("admin_cohort.services.auth.auth_service.get_username_from_request", return_value=None)
+    @patch("admin_cohort.services.auth.auth_service.authenticate_http_request", side_effect=PermissionDenied())
+    def test_returns_anonymous_when_a_hook_refuses_and_no_username(self, _, __):
+        self.assertEqual(get_request_user_id(MagicMock()), "Anonymous")
 
 
 class ContextRequestHolderTests(SimpleTestCase):
