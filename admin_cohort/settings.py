@@ -9,6 +9,8 @@ from celery.schedules import crontab
 from django.core.exceptions import ImproperlyConfigured
 from django.db.utils import DEFAULT_DB_ALIAS
 
+from admin_cohort.telemetry import init_telemetry
+
 
 def get_project_info():
     pyproject_file = Path(__file__).parent.parent / "pyproject.toml"
@@ -380,3 +382,11 @@ CHANNEL_LAYERS = {
         },
     },
 }
+
+if SENTRY_DSN := env.str("SENTRY_DSN", default=""):
+    init_telemetry(
+        dsn=SENTRY_DSN,
+        environment=ENVIRONMENT.lower(),
+        release=env.str("SENTRY_RELEASE", default=""),
+        traces_sample_rate=env.float("SENTRY_TRACES_SAMPLE_RATE", default=0.0),
+    )
