@@ -380,6 +380,19 @@ the [Cohort360 project](https://github.com/aphp/Cohort360) repository.
   | INFLUXDB_DJANGO_TOKEN | InfluxDB API-key    |               | `yes`      |
   
   </details>
+
+  <details>
+    <summary> ➖ Report errors to Sentry</summary>
+
+  Errors and a sample of traces can be sent to a Sentry instance. Log and exception messages, request bodies, headers and query params are not sent: use the `trace_id` tag to find them in the logs.
+
+  | Variable                  | Description                                    | Default Value | Required ? |
+  |---------------------------|------------------------------------------------|---------------|------------|
+  | SENTRY_DSN                | DSN of the project. Nothing is sent without it |               | no         |
+  | SENTRY_RELEASE            | Release attached to the events                 |               | no         |
+  | SENTRY_TRACES_SAMPLE_RATE | Share of the requests to trace, from 0 to 1    | 0             | no         |
+
+  </details>
 </details>
 
 <div align="right">

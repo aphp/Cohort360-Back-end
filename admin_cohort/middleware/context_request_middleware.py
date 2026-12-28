@@ -8,6 +8,8 @@ import environ
 from django.conf import settings
 from django.http import HttpRequest
 
+from admin_cohort.telemetry import tag_trace
+
 env = environ.Env()
 logger = logging.getLogger(__name__)
 
@@ -65,6 +67,7 @@ class ContextRequestMiddleware:
                 "impersonating": impersonating,
             }
         )
+        tag_trace(trace_id)
         logger.info(f"Request[{trace_id}] {request.method} {request.get_full_path()} | User: {user_id} | Impersonating: {impersonating}")
         with ContextRequestHolder(request):
             start_time = time.perf_counter()
