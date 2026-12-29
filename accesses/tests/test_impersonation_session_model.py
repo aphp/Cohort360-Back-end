@@ -37,3 +37,10 @@ class ImpersonationSessionModelTests(TestCase):
 
     def test_revoked_session_is_not_valid(self):
         self.assertFalse(self.create_session(revoked_datetime=timezone.now()).is_valid())
+
+    def test_seconds_left_until_the_expiry(self):
+        session = self.create_session(expiry_datetime=timezone.now() + timedelta(minutes=10))
+        self.assertTrue(595 <= session.seconds_left() <= 600)
+
+    def test_no_seconds_left_after_the_expiry(self):
+        self.assertEqual(self.create_session(expiry_datetime=timezone.now() - timedelta(minutes=1)).seconds_left(), 0)

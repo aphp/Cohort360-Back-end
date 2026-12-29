@@ -7,11 +7,17 @@ from django.db.models import QuerySet
 from django.utils import timezone
 
 from accesses.models import ImpersonationSession
+from accesses.services.accesses import accesses_service
 from admin_cohort.models import User
 
 
 class ImpersonationService:
-    """Open, revoke and extend impersonation sessions. Rights are checked by the callers."""
+    """Open, revoke and extend impersonation sessions. The callers check the right with can_impersonate."""
+
+    @staticmethod
+    def can_impersonate(user: User) -> bool:
+        """The right to impersonate. Full admins only, until a dedicated right exists."""
+        return accesses_service.user_is_full_admin(user)
 
     @staticmethod
     def valid_sessions(admin: User) -> QuerySet[ImpersonationSession]:

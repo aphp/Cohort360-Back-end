@@ -1,5 +1,4 @@
 from django.conf import settings
-from django.utils import timezone
 
 
 class ImpersonationExpiryMiddleware:
@@ -14,6 +13,5 @@ class ImpersonationExpiryMiddleware:
         # set on the impersonated user by the impersonation hook, when the request was accepted with a session
         session = getattr(getattr(request, "user", None), "impersonation_session", None)
         if session is not None:
-            seconds_left = max(0, int((session.expiry_datetime - timezone.now()).total_seconds()))
-            response.headers[settings.IMPERSONATION_EXPIRES_IN_HEADER] = str(seconds_left)
+            response.headers[settings.IMPERSONATION_EXPIRES_IN_HEADER] = str(session.seconds_left())
         return response

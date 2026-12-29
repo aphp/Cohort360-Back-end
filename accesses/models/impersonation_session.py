@@ -31,3 +31,6 @@ class ImpersonationSession(models.Model):
 
     def is_valid(self, now: datetime | None = None) -> bool:
         return self.revoked_datetime is None and (now or timezone.now()) < self.expiry_datetime
+
+    def seconds_left(self) -> int:
+        return max(0, int((self.expiry_datetime - timezone.now()).total_seconds()))

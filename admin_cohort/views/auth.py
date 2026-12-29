@@ -8,6 +8,7 @@ from rest_framework import status, viewsets
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.exceptions import InvalidToken
 
+from admin_cohort.auth.auth_class import RealUserAuthentication
 from admin_cohort.models import User
 from admin_cohort.serializers import UserSerializer, LoginFormSerializer, LoginSerializer
 from admin_cohort.services.auth import auth_service
@@ -50,6 +51,8 @@ class LoginView(RequestLogMixin, viewsets.GenericViewSet):
 
 
 class LogoutView(viewsets.GenericViewSet):
+    # log out the admin herself, even if the front still sends X-Impersonate with an expired impersonation session
+    authentication_classes = [RealUserAuthentication]
     http_method_names = ["post"]
 
     def post(self, request, *args, **kwargs):
