@@ -15,6 +15,8 @@ from cohort.views.shared import UserObjectsRestrictedViewSet
 
 logger = logging.getLogger(__name__)
 
+COUNT_REQUEST_FIELDS = {"request", "request_id", "request_query_snapshot", "request_query_snapshot_id", "stageDetails"}
+
 
 @extend_schema_view(
     list=extend_schema(exclude=True),
@@ -40,6 +42,10 @@ class DatedMeasureViewSet(NestedViewSetMixin, UserObjectsRestrictedViewSet):
 
     @transaction.atomic
     def create(self, request, *args, **kwargs):
+        if request.user.impersonated_by is not None:
+            # an admin impersonating the user can launch a count, not write its result
+            for field in set(request.data) - COUNT_REQUEST_FIELDS:
+                request.data.pop(field)
         response = super().create(request, *args, **kwargs)
         transaction.on_commit(lambda: dm_service.handle_count(request=request, dm=response.data.serializer.instance))
         return response

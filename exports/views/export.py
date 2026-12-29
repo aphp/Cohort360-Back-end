@@ -7,7 +7,7 @@ from django.db.models.expressions import Subquery, OuterRef
 from django.http.response import HttpResponse
 from django_filters import rest_framework as filters, OrderingFilter
 from drf_spectacular.types import OpenApiTypes
-from drf_spectacular.utils import extend_schema, OpenApiParameter, PolymorphicProxySerializer, inline_serializer
+from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiResponse, PolymorphicProxySerializer, inline_serializer
 from requests.exceptions import RequestException
 from rest_framework import serializers, status
 from rest_framework.decorators import action
@@ -45,6 +45,11 @@ from exports.services.export_purposes_extraction import COLUMNS, export_purposes
 from exports.views import ExportsBaseViewSet
 
 logger = logging.getLogger(__name__)
+
+IMPERSONATION_READ_ONLY_RESPONSE = OpenApiResponse(
+    response=inline_serializer("ImpersonationReadOnlyResponse", {"code": serializers.CharField(required=False), "detail": serializers.CharField()}),
+    description="Missing right, or impersonation in progress (`impersonation_read_only` code)",
+)
 
 
 class ExportFilter(filters.FilterSet):
@@ -144,7 +149,10 @@ class ExportViewSet(RequestLogMixin, ExportsBaseViewSet):
             return self.get_paginated_response(serializer.data)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
-    @extend_schema(request=ExportCreateSerializer, responses={status.HTTP_201_CREATED: ExportSerializer})
+    @extend_schema(
+        request=ExportCreateSerializer,
+        responses={status.HTTP_201_CREATED: ExportSerializer, status.HTTP_403_FORBIDDEN: IMPERSONATION_READ_ONLY_RESPONSE},
+    )
     @transaction.atomic
     def create(self, request, *args, **kwargs):
         """
@@ -178,7 +186,10 @@ class ExportViewSet(RequestLogMixin, ExportsBaseViewSet):
 
     @extend_schema(
         request=None,
-        responses={status.HTTP_200_OK: inline_serializer("ExportDownloadTokenResponse", {"token": serializers.CharField()})},
+        responses={
+            status.HTTP_200_OK: inline_serializer("ExportDownloadTokenResponse", {"token": serializers.CharField()}),
+            status.HTTP_403_FORBIDDEN: IMPERSONATION_READ_ONLY_RESPONSE,
+        },
     )
     @action(detail=True, methods=["post"], url_path="download-token")
     def download_token(self, request, *args, **kwargs):
@@ -190,7 +201,10 @@ class ExportViewSet(RequestLogMixin, ExportsBaseViewSet):
 
     @extend_schema(
         parameters=[OpenApiParameter("token", OpenApiTypes.STR, description="Export download token, replaces the Bearer")],
-        responses={(status.HTTP_200_OK, "application/zip"): OpenApiTypes.BINARY},
+        responses={
+            (status.HTTP_200_OK, "application/zip"): OpenApiTypes.BINARY,
+            status.HTTP_403_FORBIDDEN: IMPERSONATION_READ_ONLY_RESPONSE,
+        },
     )
     @action(detail=True, methods=["get"], url_path="download")
     def download(self, request, *args, **kwargs):
@@ -238,7 +252,7 @@ class ExportViewSet(RequestLogMixin, ExportsBaseViewSet):
             filename=export_purposes_extraction_service.get_filename(),
         )
 
-    @extend_schema(responses={status.HTTP_200_OK: OpenApiTypes.STR})
+    @extend_schema(responses={status.HTTP_200_OK: OpenApiTypes.STR, status.HTTP_403_FORBIDDEN: IMPERSONATION_READ_ONLY_RESPONSE})
     @action(detail=True, methods=["post"], url_path="retry")
     def retry(self, request, *args, **kwargs):
         export = self.get_object()
@@ -248,7 +262,7 @@ class ExportViewSet(RequestLogMixin, ExportsBaseViewSet):
             return Response(data=str(e), status=status.HTTP_400_BAD_REQUEST)
         return Response(data=f"The export `{export.uuid}` has been relaunched", status=status.HTTP_200_OK)
 
-    @extend_schema(responses={status.HTTP_201_CREATED: ExportSerializer})
+    @extend_schema(responses={status.HTTP_201_CREATED: ExportSerializer, status.HTTP_403_FORBIDDEN: IMPERSONATION_READ_ONLY_RESPONSE})
     @action(detail=True, methods=["post"], url_path="relaunch")
     @transaction.atomic
     def relaunch(self, request, *args, **kwargs):
