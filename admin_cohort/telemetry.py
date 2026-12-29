@@ -23,6 +23,12 @@ _UUID_OR_IDENTIFIER = re.compile(
     r"(\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b)|(?<!\d)\d{8,}(?!\d)",
     re.IGNORECASE,
 )
+_TOKEN = re.compile(r"\beyJ[\w-]+(?:\.[\w-]*)*|(\bbearer\s+)[^\s\"',]+", re.IGNORECASE)
+# requests, Celery and PostgreSQL quote the whole header, task or row they reject
+_QUOTED = re.compile(r"(header value:? |message body was:\s*|failing row contains ).*", re.IGNORECASE | re.DOTALL)
+
+# a longer message quotes a whole response or query
+MAX_MESSAGE_LENGTH = 500
 
 
 def scrub(text: str) -> str:
@@ -42,15 +48,23 @@ def scrub_tree(value: Any) -> Any:
     return value
 
 
+def scrub_message(text: str) -> str:
+    text = _QUOTED.sub(r"\1[masked]", text)
+    text = _TOKEN.sub(r"\1[token]", text)
+    return scrub(text)[:MAX_MESSAGE_LENGTH]
+
+
 def before_send(event: Any, hint: Any) -> Any:
-    # log and exception messages may quote a request, a FHIR response or a person: they stay in the logs
     for key in ("extra", "logentry", "message"):
         event.pop(key, None)
     for exception in event.get("exception", {}).get("values", []):
-        exception["value"] = ""
+        exception["value"] = scrub_message(exception.get("value") or "")
     record = hint.get("log_record")
-    if record and "exception" not in event:
-        event["message"] = f"{record.name}:{record.funcName}:{record.lineno}"
+    if record:
+        event["message"] = scrub_message(record.getMessage())
+        if "exception" not in event:
+            # the message carries ids: without it, each one would open its own issue
+            event["fingerprint"] = [record.name, record.funcName, str(record.lineno)]
     request = event.pop("request", {})
     event["request"] = {key: scrub_tree(request[key]) for key in ("method", "url", "headers") if key in request}
     if event.get("transaction"):
@@ -115,3 +129,9 @@ def init_telemetry(dsn: str, environment: str, release: str, traces_sample_rate:
 def tag_trace(trace_id: str) -> None:
     if sentry_sdk.is_initialized():
         sentry_sdk.set_tag("trace_id", scrub(trace_id))
+
+
+def tag_user(username: str, impersonated: bool) -> None:
+    if sentry_sdk.is_initialized():
+        sentry_sdk.set_user({"id": username})
+        sentry_sdk.set_tag("impersonated", impersonated)
