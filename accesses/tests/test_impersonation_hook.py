@@ -90,6 +90,11 @@ class ImpersonationHookWithRequiredSessionTests(AccessesAppTestsBase):
         self.assertEqual(response.json()["code"], "impersonation_session_invalid")
         self.assertNotIn(settings.IMPERSONATION_EXPIRES_IN_HEADER, response.headers)
 
+    def test_a_full_request_logs_the_real_admin_and_the_impersonated_user(self):
+        impersonation_service.start(self.admin, self.target)
+        environ = self.full_request().wsgi_request.environ
+        self.assertEqual((environ["user_id"], environ["impersonating"]), (self.admin.username, self.target.username))
+
     def test_a_full_request_with_a_session_gets_the_seconds_left(self):
         impersonation_service.start(self.admin, self.target)
         response = self.full_request()
