@@ -8,10 +8,12 @@ import environ
 from django.conf import settings
 from django.http import HttpRequest
 
-from admin_cohort.telemetry import tag_trace
+from admin_cohort.telemetry import tag_trace, tag_user
 
 env = environ.Env()
 logger = logging.getLogger(__name__)
+
+ANONYMOUS = "Anonymous"
 
 context_request: ContextVar[Optional[HttpRequest]] = ContextVar("context_request", default=None)
 
@@ -31,7 +33,7 @@ def get_request_user_id(request) -> str:
 
     result = auth_service.authenticate_http_request(request)
     if result is None:
-        return "Anonymous"
+        return ANONYMOUS
     user, _ = result
     return user.username
 
@@ -57,8 +59,9 @@ class ContextRequestMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        user_id = get_request_user_id(request)
         trace_id = request.headers.get(settings.TRACE_ID_HEADER, str(uuid.uuid4()))
+        tag_trace(trace_id)
+        user_id = get_request_user_id(request)
         impersonating = request.headers.get(settings.IMPERSONATING_HEADER, "-")
         request.environ.update(
             {
@@ -67,7 +70,8 @@ class ContextRequestMiddleware:
                 "impersonating": impersonating,
             }
         )
-        tag_trace(trace_id)
+        if user_id != ANONYMOUS:
+            tag_user(user_id, impersonated=user_id == impersonating)
         logger.info(f"Request[{trace_id}] {request.method} {request.get_full_path()} | User: {user_id} | Impersonating: {impersonating}")
         with ContextRequestHolder(request):
             start_time = time.perf_counter()

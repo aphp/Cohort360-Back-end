@@ -4,6 +4,7 @@ import time
 from unittest import mock
 
 import sentry_sdk
+from django.conf import settings
 from django.core.cache import caches
 from django.core.handlers.wsgi import WSGIHandler
 from django.core.signals import request_started
@@ -20,7 +21,8 @@ from admin_cohort.models import MaintenancePhase
 IPP = "8001234567"
 UUID = "12345678-1234-4234-8234-123456789012"
 NAME, TOKEN, SESSION_KEY, USERNAME = "DUPONT", "top-secret", "session-key", "7069146"
-SECRETS = (IPP, NAME, TOKEN, SESSION_KEY, USERNAME)
+JWT = "eyJhbGciOi.eyJzdWIi.c2lnbmF0"
+SECRETS = (IPP, NAME, TOKEN, SESSION_KEY, JWT)
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +32,7 @@ def failing_view(request, patient_id):
     body = request.body.decode()
     logger.info(f"Received {body}")
     caches.create_connection("default").get(f"{SESSION_KEY}.{USERNAME}.name={body}")
-    raise ValueError(f"unexpected {body}")
+    raise ValueError(f"no perimeter for patient {patient_id}")
 
 
 def plain_view(request):
@@ -70,11 +72,25 @@ class TestScrub(SimpleTestCase):
             with self.subTest(raw):
                 self.assertEqual(telemetry.scrub(raw), expected)
 
+    def test_scrub_message(self):
+        cases = [
+            (f"Error authenticating request: {JWT}", "Error authenticating request: [token]"),
+            ("Authorization: Bearer opaque-token rejected", "Authorization: Bearer [token] rejected"),
+            (f"Invalid header value b'{TOKEN}\\n'", "Invalid header value [masked]"),
+            (f"return character(s) in header value: ' {TOKEN}'", "return character(s) in header value: [masked]"),
+            (f'The full contents of the message body was:\nb\'[[], {{"q": "{NAME}"}}]\'', "The full contents of the message body was:\n[masked]"),
+            (f"null value\nDETAIL:  Failing row contains (1, {NAME}, null).", "null value\nDETAIL:  Failing row contains [masked]"),
+            ("x" * 2000, "x" * telemetry.MAX_MESSAGE_LENGTH),
+        ]
+        for raw, expected in cases:
+            with self.subTest(raw[:40]):
+                self.assertEqual(telemetry.scrub_message(raw), expected)
+
     def test_scrub_stays_linear(self):
-        for text in ("patient/" * 6000, "8" * 50000, "?" * 50000):
+        for text in ("eyJ" * 20000, "eyJa." * 10000, "patient/" * 6000, "8" * 50000, "?" * 50000):
             with self.subTest(text[:8]):
                 start = time.perf_counter()
-                telemetry.scrub(text)
+                telemetry.scrub_message(text)
                 self.assertLess(time.perf_counter() - start, 0.5)
 
     def test_breadcrumb(self):
@@ -87,9 +103,11 @@ class TestScrub(SimpleTestCase):
 
 class TestNotInitialized(SimpleTestCase):
     def test_requests_are_not_tagged(self):
-        with mock.patch.object(sentry_sdk, "set_tag") as set_tag:
+        with mock.patch.object(sentry_sdk, "set_tag") as set_tag, mock.patch.object(sentry_sdk, "set_user") as set_user:
             telemetry.tag_trace("trace-1")
+            telemetry.tag_user(USERNAME, impersonated=False)
         set_tag.assert_not_called()
+        set_user.assert_not_called()
 
 
 @override_settings(ROOT_URLCONF="admin_cohort.tests.test_telemetry")
@@ -116,7 +134,8 @@ class TestEvents(TestCase):
         sentry_sdk.flush()
         return self.transport.items
 
-    def test_an_unhandled_error_carries_no_personal_data(self):
+    @mock.patch("admin_cohort.middleware.context_request_middleware.get_request_user_id", return_value=USERNAME)
+    def test_an_unhandled_error_tells_who_and_why(self, _):
         self.call_wsgi(
             f"/patients/{IPP}/",
             method="POST",
@@ -127,19 +146,48 @@ class TestEvents(TestCase):
         )
         items = self.sent()
         event = next(item for item in items if "exception" in item)
-        self.assertEqual(event["exception"]["values"][-1]["type"], "ValueError")
+        error = event["exception"]["values"][-1]
+        self.assertEqual((error["type"], error["value"]), ("ValueError", "no perimeter for patient [id]"))
+        self.assertEqual(event["user"], {"id": USERNAME})
         self.assertEqual(event["tags"]["trace_id"], "trace-1")
         self.assertTrue(event["request"]["url"].endswith("/patients/[id]/"))
         self.assertTrue(any("items" in item for item in items))
         for secret in SECRETS:
             self.assertNotIn(secret, json.dumps(items))
 
-    def test_a_logged_error_is_located_without_its_message(self):
-        logger.error(f"User: {USERNAME} | {NAME}")
+    @mock.patch("admin_cohort.middleware.context_request_middleware.get_request_user_id")
+    def test_the_user_is_the_one_of_the_request(self, get_user):
+        get_user.side_effect = [USERNAME, USERNAME, "Anonymous"]
+        self.call_wsgi(f"/patients/{IPP}/")
+        self.call_wsgi(f"/patients/{IPP}/", **{f"HTTP_{settings.IMPERSONATING_HEADER.upper().replace('-', '_')}": USERNAME})
+        self.call_wsgi(f"/patients/{IPP}/")
+        events = [item for item in self.sent() if "exception" in item]
+        self.assertEqual([event.get("user") for event in events], [{"id": USERNAME}, {"id": USERNAME}, None])
+        self.assertEqual([str(event["tags"].get("impersonated")) for event in events], ["False", "True", "None"])
+
+    @mock.patch("admin_cohort.middleware.context_request_middleware.get_request_user_id")
+    def test_an_authentication_error_carries_the_trace(self, get_user):
+        get_user.side_effect = lambda _: logger.error("Error authenticating request") or "Anonymous"
+        self.call_wsgi("/plain/", HTTP_X_TRACE_ID="trace-1")
         event = next(item for item in self.sent() if "message" in item)
-        self.assertIn("test_telemetry:test_a_logged_error_is_located_without_its_message:", event["message"])
-        for secret in SECRETS:
-            self.assertNotIn(secret, json.dumps(event))
+        self.assertEqual(event["tags"]["trace_id"], "trace-1")
+
+    def test_a_logged_exception_is_grouped_by_its_stack(self):
+        try:
+            raise ValueError("broken")
+        except ValueError:
+            logger.exception("Export failed")
+        event = next(item for item in self.sent() if "exception" in item)
+        self.assertEqual((event["message"], event["exception"]["values"][-1]["value"]), ("Export failed", "broken"))
+        self.assertNotIn("fingerprint", event)
+
+    def test_a_logged_error_keeps_its_message(self):
+        for username in (USERNAME, "7000000"):
+            logger.error("Invalid token %s for %s", JWT, username)
+        first, second = (item for item in self.sent() if "message" in item)
+        self.assertEqual(first["message"], f"Invalid token [token] for {USERNAME}")
+        self.assertEqual(first["fingerprint"], second["fingerprint"])
+        self.assertNotIn(JWT, json.dumps([first, second]))
 
     def test_probes_are_not_traced(self):
         self.call_wsgi("/docs")

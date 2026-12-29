@@ -384,7 +384,7 @@ the [Cohort360 project](https://github.com/aphp/Cohort360) repository.
   <details>
     <summary> ➖ Report errors to Sentry</summary>
 
-  Errors and a sample of traces can be sent to a Sentry instance. Log and exception messages, request bodies, headers and query params are not sent: use the `trace_id` tag to find them in the logs.
+  Errors and a sample of traces can be sent to a Sentry instance. Events carry the error message, the username and the `trace_id` to find the request in the logs. Tokens, request bodies, headers and query params are not sent.
 
   | Variable                  | Description                                    | Default Value | Required ? |
   |---------------------------|------------------------------------------------|---------------|------------|
