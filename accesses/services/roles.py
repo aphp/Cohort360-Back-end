@@ -24,6 +24,7 @@ ROLES_HELP_TEXT = {
     "right_read_datalabs": "Consulter la liste des environnements de travail",
     "right_read_logs": "Consulter les logs",
     "right_manage_feature_flags": "Gérer les fonctionnalités de Cohort360",
+    "right_impersonate": "Consulter le compte d'un utilisateur",
 }
 
 
