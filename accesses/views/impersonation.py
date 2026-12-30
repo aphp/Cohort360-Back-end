@@ -41,7 +41,7 @@ class ImpersonationViewSet(viewsets.GenericViewSet):
         request=ImpersonationStartSerializer,
         responses={
             status.HTTP_201_CREATED: OpenApiResponse(ImpersonationSessionSerializer, description="The session is open."),
-            status.HTTP_403_FORBIDDEN: OpenApiResponse(description="The admin is not allowed to impersonate."),
+            status.HTTP_403_FORBIDDEN: OpenApiResponse(description="The user lacks the right `right_impersonate`."),
             status.HTTP_404_NOT_FOUND: OpenApiResponse(description="No user with this username."),
         },
         parameters=[seconds_left_header([status.HTTP_201_CREATED])],

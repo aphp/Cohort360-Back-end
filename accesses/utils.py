@@ -2,7 +2,6 @@ import logging
 from typing import Dict, Optional
 
 from django.conf import settings
-from rest_framework.exceptions import PermissionDenied
 
 from accesses.exceptions import ImpersonationSessionInvalid
 from accesses.models import ImpersonationSession
@@ -18,7 +17,8 @@ def impersonate_hook(user: User, headers: Dict[str, str]) -> Optional[User]:
     if settings.IMPERSONATING_HEADER not in headers:
         return user
     if not impersonation_service.can_impersonate(user):
-        raise PermissionDenied("Vous n'avez pas le droit d'impersonnifier un autre utilisateur")
+        # same code as an expired session, so that the front leaves the impersonation (e.g. the right was unticked meanwhile)
+        raise ImpersonationSessionInvalid()
     impersonated = headers[settings.IMPERSONATING_HEADER]
     session = get_impersonation_session(user, impersonated)
     try:

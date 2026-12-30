@@ -8,6 +8,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.test import APIRequestFactory, force_authenticate
 
 from accesses import permissions, porthab
+from accesses.exceptions import ImpersonationSessionInvalid
 from accesses.porthab import PorthabUnavailable, rights_from_groups
 from accesses.services.accesses import accesses_service
 from accesses.tests.base import AccessesAppTestsBase
@@ -65,13 +66,14 @@ class PorthabRightsTests(AccessesAppTestsBase):
         self.create_new_access_for_user(profile=self.profile_y, role=self.role_full_admin, perimeter=self.aphp)
         assert accesses_service.user_is_full_admin(self.with_rights(self.user_y))
 
-    @mock.patch("accesses.utils.fetch_porthab_grants", return_value=porthab.PorthabGrants(frozenset(), frozenset()))
-    def test_porthab_full_admin_can_impersonate(self, _):
-        impersonated = impersonate_hook(self.with_rights(self.user_y, "right_full_admin"), {"X-Impersonate": self.user_z.username})
-        assert impersonated == self.user_z
+    def test_porthab_full_admin_alone_cannot_impersonate(self):
+        # Port'Hab does not grant the right to impersonate, and the full admin right alone no longer does
+        with self.assertRaises(ImpersonationSessionInvalid):
+            impersonate_hook(self.with_rights(self.user_y, "right_full_admin"), {"X-Impersonate": self.user_z.username})
 
     @mock.patch("accesses.utils.fetch_porthab_grants", return_value=porthab.PorthabGrants(frozenset(), frozenset()))
     def test_impersonated_user_does_not_inherit_porthab_rights(self, _):
+        self.create_new_access_for_user(profile=self.profile_y, role=self.role_full_admin, perimeter=self.aphp)
         impersonated = impersonate_hook(self.with_rights(self.user_y, "right_full_admin"), {"X-Impersonate": self.user_z.username})
         assert not accesses_service.user_is_full_admin(impersonated)
 
@@ -196,6 +198,7 @@ class PorthabImpersonationTests(AccessesAppTestsBase):
             yield {"post": post, "get": get}
 
     def impersonate(self):
+        self.create_new_access_for_user(profile=self.profile_y, role=self.role_full_admin, perimeter=self.aphp)
         admin = self.user_y
         admin.porthab_rights = frozenset({"right_full_admin"})
         return impersonate_hook(admin, {"X-Impersonate": self.user_z.username})

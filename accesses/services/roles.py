@@ -27,6 +27,9 @@ ROLES_HELP_TEXT = {
     "right_impersonate": "Consulter le compte d'un utilisateur",
 }
 
+# Rights that the Full Admin role may have unticked: unticking one switches it off for everyone, without a deployment
+FULL_ADMIN_OPTIONAL_RIGHTS = ("right_impersonate",)
+
 
 class RolesService:
     @staticmethod
@@ -86,7 +89,11 @@ class RolesService:
     def check_role_has_inconsistent_rights(data: dict) -> None:
 
         def is_full_admin_with_falsy_rights(d: dict) -> bool:
-            return d.get("right_full_admin", False) and any(not d.get(right) for right in all_rights)
+            required_rights = [right for right in all_rights if right not in FULL_ADMIN_OPTIONAL_RIGHTS]
+            return d.get("right_full_admin", False) and any(not d.get(right) for right in required_rights)
+
+        def has_impersonate_without_full_admin(d: dict) -> bool:
+            return d.get("right_impersonate", False) and not d.get("right_full_admin", False)
 
         def allow_read_data_pseudo_and_export_nomi(d: dict) -> bool:
             return (
@@ -110,6 +117,9 @@ class RolesService:
 
         if is_full_admin_with_falsy_rights(data):
             raise IntegrityError("Cannot create a Full Admin role with falsy rights")
+
+        if has_impersonate_without_full_admin(data):
+            raise IntegrityError("Cannot give the right to impersonate to another role than the Full Admin one")
 
         if allow_read_data_pseudo_and_export_nomi(data):
             raise IntegrityError("Cannot create a role allowing to read patient data in pseudo and export nominative data")

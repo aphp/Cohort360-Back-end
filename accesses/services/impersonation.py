@@ -16,8 +16,8 @@ class ImpersonationService:
 
     @staticmethod
     def can_impersonate(user: User) -> bool:
-        """The right to impersonate. Full admins only, until a dedicated right exists."""
-        return accesses_service.user_is_full_admin(user)
+        """The dedicated right only: unlike the other rights, the full admin right alone does not grant it."""
+        return accesses_service.get_user_valid_accesses(user).filter(role__right_impersonate=True).exists()
 
     @staticmethod
     def valid_sessions(admin: User) -> QuerySet[ImpersonationSession]:

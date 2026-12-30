@@ -193,6 +193,39 @@ class RoleViewTests(AccessesAppTestsBase):
         )
         self.check_patch_case(case)
 
+    def test_error_creating_role_with_the_right_to_impersonate_without_full_admin(self):
+        data = {**ALL_FALSY_RIGHTS, "name": "IMPERSONATOR", "right_impersonate": True}
+        case = CreateCase(
+            data=data,
+            retrieve_filter=RoleRetrieveFilter(name=data["name"]),
+            user=self.user_full_admin_on_aphp,
+            status=status.HTTP_400_BAD_REQUEST,
+            success=False,
+        )
+        self.check_create_case(case)
+
+    def test_error_patching_role_to_give_the_right_to_impersonate_without_full_admin(self):
+        initial_data = {**ALL_FALSY_RIGHTS, "name": "USERS MANAGER", "right_manage_users": True}
+        case = PatchCase(
+            initial_data=initial_data,
+            data_to_update={"right_impersonate": True},
+            user=self.user_full_admin_on_aphp,
+            status=status.HTTP_400_BAD_REQUEST,
+            success=False,
+        )
+        self.check_patch_case(case)
+
+    def test_the_right_to_impersonate_can_be_unticked_on_the_full_admin_role(self):
+        initial_data = {**{right: True for right in ALL_FALSY_RIGHTS}, "name": "OTHER FULL ADMIN"}
+        case = PatchCase(
+            initial_data=initial_data,
+            data_to_update={"right_impersonate": False},
+            user=self.user_full_admin_on_aphp,
+            status=status.HTTP_200_OK,
+            success=True,
+        )
+        self.check_patch_case(case)
+
     def test_get_assignable_roles_missing_perimeter_id(self):
         case = ListCase(to_find=["Does not matter"], user=self.user_full_admin_on_aphp, status=status.HTTP_400_BAD_REQUEST, success=False)
         self.check_list_case(case, other_view=RoleViewTests.assignable_view)

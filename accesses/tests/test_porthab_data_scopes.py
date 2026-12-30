@@ -111,6 +111,8 @@ class PorthabDataScopesAuthTests(AccessesAppTestsBase):
     @mock.patch("accesses.utils.fetch_porthab_grants")
     def test_l_impersonation_porte_les_perimetres_de_l_agent(self, fetch):
         fetch.return_value = PorthabGrants(rights=frozenset(), data_scopes=frozenset({"H_P3_N"}))
+        # the right to impersonate comes from a native access only: Port'Hab does not grant it
+        self.create_new_access_for_user(profile=self.profile_y, role=self.role_full_admin, perimeter=self.aphp)
         admin = with_grants(self.user_y, rights=("right_full_admin",))
         assert impersonate_hook(admin, {"X-Impersonate": self.user_z.username}).porthab_data_scopes == {"H_P3_N"}
 
