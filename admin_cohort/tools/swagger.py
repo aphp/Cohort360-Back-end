@@ -11,6 +11,7 @@ env = os.environ
 
 class JWTAuthScheme(OpenApiAuthenticationExtension):
     target_class = Authentication
+    match_subclasses = True
     name = "Token based authentication"
 
     def get_security_definition(self, auto_schema):

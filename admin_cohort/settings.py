@@ -142,6 +142,7 @@ MIDDLEWARE = [
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "admin_cohort.middleware.maintenance_middleware.MaintenanceModeMiddleware",
     "admin_cohort.middleware.context_request_middleware.ContextRequestMiddleware",
+    "admin_cohort.middleware.impersonation_expiry_middleware.ImpersonationExpiryMiddleware",
     "admin_cohort.middleware.jwt_session_middleware.JWTSessionMiddleware",
     "admin_cohort.middleware.swagger_headers_middleware.SwaggerHeadersMiddleware",
     "django_prometheus.middleware.PrometheusAfterMiddleware",
@@ -331,6 +332,10 @@ OIDC_AUTH_MODE = "OIDC"
 AUTHORIZATION_METHOD_HEADER = "AUTHORIZATIONMETHOD"
 TRACE_ID_HEADER = "X-Trace-Id"
 IMPERSONATING_HEADER = "X-Impersonate"
+IMPERSONATION_EXPIRES_IN_HEADER = "X-Impersonation-Expires-In"
+IMPERSONATION_INACTIVITY_TIMEOUT = env.int("IMPERSONATION_INACTIVITY_TIMEOUT", default=15)  # in minutes
+# False: X-Impersonate without a session is still accepted, as before sessions existed (transition until the front opens sessions)
+IMPERSONATION_SESSION_REQUIRED = env.bool("IMPERSONATION_SESSION_REQUIRED", default=False)
 
 # CUSTOM EXCEPTION REPORTER
 DEFAULT_EXCEPTION_REPORTER_FILTER = "admin_cohort.tools.exception_report_filter.CustomExceptionReporterFilter"

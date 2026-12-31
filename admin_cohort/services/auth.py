@@ -425,7 +425,7 @@ class AuthService:
             logger.error(f"Error authenticating request: {e} ({caller})")
             return None
 
-    def authenticate_http_request(self, request) -> Optional[Tuple[User, str]]:
+    def authenticate_http_request(self, request, ignore_impersonation: bool = False) -> Optional[Tuple[User, str]]:
         token, auth_method = self.get_token_from_headers(request)
         if token is not None and token in self.applicative_users:
             applicative_user = User.objects.get(username=self.applicative_users[token])
@@ -433,7 +433,10 @@ class AuthService:
         if token is None or auth_method is None:
             return None
         caller = describe_caller(method=request.method, path=request.path, user_agent=request.headers.get("User-Agent"))
-        return self.authenticate_request(token=token, auth_method=auth_method, headers=request.headers, caller=caller)
+        headers = request.headers
+        if ignore_impersonation:
+            headers = {name: value for name, value in headers.items() if name.lower() != settings.IMPERSONATING_HEADER.lower()}
+        return self.authenticate_request(token=token, auth_method=auth_method, headers=headers, caller=caller)
 
     def authenticate_ws_request(self, token: str, auth_method: str, headers: Dict[str, str], caller: str = "unknown caller") -> Optional[User]:
         res = self.authenticate_request(token=token, auth_method=auth_method, headers=headers, caller=caller)

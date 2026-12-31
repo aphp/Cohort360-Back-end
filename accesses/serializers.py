@@ -4,7 +4,7 @@ from rest_framework import serializers
 from rest_framework.serializers import ModelSerializer
 
 from admin_cohort.serializers import BaseSerializer
-from accesses.models import Role, Access, Profile, Perimeter, Right
+from accesses.models import Role, Access, Profile, Perimeter, Right, ImpersonationSession
 from accesses.services.roles import roles_service
 
 logger = logging.getLogger(__name__)
@@ -214,3 +214,13 @@ class RightReadPatientDataSerializer(serializers.Serializer):
     allow_lookup_opposed_patients = serializers.BooleanField(allow_null=True)
     allow_read_patient_without_perimeter_limit = serializers.BooleanField(allow_null=True)
     allow_read_practitioner = serializers.BooleanField(allow_null=True)
+
+
+class ImpersonationStartSerializer(serializers.Serializer):
+    username = serializers.CharField(help_text="The user to impersonate.")
+
+
+class ImpersonationSessionSerializer(ModelSerializer):
+    class Meta:
+        model = ImpersonationSession
+        fields = ["id", "impersonated", "start_datetime", "expiry_datetime"]

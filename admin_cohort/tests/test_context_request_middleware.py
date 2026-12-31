@@ -51,6 +51,13 @@ class GetRequestUserIdTests(unittest.TestCase):
         mock_auth.return_value = (user, "token")
         self.assertEqual(get_request_user_id(MagicMock()), "alice")
 
+    @patch("admin_cohort.services.auth.auth_service.authenticate_http_request")
+    def test_ignores_the_impersonation_header(self, mock_auth):
+        mock_auth.return_value = (MagicMock(username="alice"), "token")
+        request = MagicMock()
+        get_request_user_id(request)
+        mock_auth.assert_called_once_with(request, ignore_impersonation=True)
+
 
 class ContextRequestHolderTests(SimpleTestCase):
     def setUp(self):
