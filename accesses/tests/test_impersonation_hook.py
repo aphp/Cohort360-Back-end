@@ -4,13 +4,12 @@ from unittest import mock
 from django.conf import settings
 from django.test import override_settings
 from django.utils import timezone
-from rest_framework.exceptions import PermissionDenied
 from rest_framework.views import exception_handler
 
 from accesses.exceptions import ImpersonationSessionInvalid
-from accesses.models import ImpersonationSession
+from accesses.models import ImpersonationSession, Role
 from accesses.services.impersonation import impersonation_service
-from accesses.tests.base import AccessesAppTestsBase
+from accesses.tests.base import AccessesAppTestsBase, full_admin_role_definition
 from accesses.utils import impersonate_hook
 
 
@@ -46,6 +45,12 @@ class ImpersonationHookWithRequiredSessionTests(AccessesAppTestsBase):
         with self.assertRaises(ImpersonationSessionInvalid):
             impersonate_hook(self.admin, self.header())
 
+    def test_the_refusal_without_session_is_logged_with_both_users(self):
+        with self.assertLogs("accesses.utils", level="WARNING") as logs, self.assertRaises(ImpersonationSessionInvalid):
+            impersonate_hook(self.admin, self.header())
+        self.assertIn("no valid session", logs.output[0])
+        self.assertIn(f"Admin: {self.admin.username} | Impersonated: {self.target.username}", logs.output[0])
+
     def test_header_after_the_expiry_is_refused(self):
         session = impersonation_service.start(self.admin, self.target)
         ImpersonationSession.objects.filter(pk=session.pk).update(expiry_datetime=timezone.now() - timedelta(minutes=1))
@@ -64,11 +69,34 @@ class ImpersonationHookWithRequiredSessionTests(AccessesAppTestsBase):
         with self.assertRaises(ImpersonationSessionInvalid):
             impersonate_hook(self.admin, self.header())
 
-    def test_without_the_right_the_refusal_is_the_usual_one(self):
+    def test_without_the_right_is_refused(self):
         impersonation_service.start(self.user_t, self.target)
-        with self.assertRaises(PermissionDenied) as raised:
+        with self.assertRaises(ImpersonationSessionInvalid):
             impersonate_hook(self.user_t, self.header())
-        self.assertNotIsInstance(raised.exception, ImpersonationSessionInvalid)
+
+    def test_the_refusal_without_the_right_is_logged_with_both_users(self):
+        with self.assertLogs("accesses.utils", level="WARNING") as logs, self.assertRaises(ImpersonationSessionInvalid):
+            impersonate_hook(self.user_t, self.header())
+        self.assertIn("no right to impersonate", logs.output[0])
+        self.assertIn(f"Admin: {self.user_t.username} | Impersonated: {self.target.username}", logs.output[0])
+
+    def test_a_full_admin_without_the_right_is_refused(self):
+        role = Role.objects.create(**{**full_admin_role_definition, "name": "FULL ADMIN WITHOUT IMPERSONATION", "right_impersonate": False})
+        self.create_new_access_for_user(profile=self.profile_t, role=role, perimeter=self.aphp)
+        impersonation_service.start(self.user_t, self.target)
+        with self.assertRaises(ImpersonationSessionInvalid):
+            impersonate_hook(self.user_t, self.header())
+
+    def test_unticking_the_right_ends_the_impersonation_at_the_next_request(self):
+        session = impersonation_service.start(self.admin, self.target)
+        self.role_full_admin.right_impersonate = False
+        self.role_full_admin.save()
+        with self.assertRaises(ImpersonationSessionInvalid):
+            impersonate_hook(self.admin, self.header())
+        # the session row is left as it is: it expires on its own
+        expiry_datetime = session.expiry_datetime
+        session.refresh_from_db()
+        self.assertEqual((session.revoked_datetime, session.expiry_datetime), (None, expiry_datetime))
 
     def test_the_refusal_is_a_403_carrying_its_code(self):
         response = exception_handler(ImpersonationSessionInvalid(), {})

@@ -153,10 +153,10 @@ the [Cohort360 project](https://github.com/aphp/Cohort360) repository.
   > 💡 **Tip**: You can configure a new server by adding extra variables: `OIDC_AUTH_SERVER_2`, `OIDC_REDIRECT_URI_2` ...
 
   ### Impersonation
-  An admin can act as another user: the front opens a session with `POST /accesses/impersonation/start/`, then sends the
+  A user with the right `right_impersonate` (on the Full Admin role only) can act as another user: the front opens a session with `POST /accesses/impersonation/start/`, then sends the
   `X-Impersonate` header on each request, and revokes it with `POST /accesses/impersonation/stop/` when the admin clicks Stop (logging out revokes it too).
   Each accepted request pushes the session expiry back; the `X-Impersonation-Expires-In` response header gives the seconds left.
-  A request sent without a valid session is refused with a 403 carrying the code `impersonation_session_invalid`.
+  A request sent without a valid session, or after the right was unticked, is refused with a 403 carrying the code `impersonation_session_invalid`.
 
   | Variable                         | Description                                                                                                                       | Default Value | Required ? |
   |----------------------------------|-----------------------------------------------------------------------------------------------------------------------------------|---------------|------------|
