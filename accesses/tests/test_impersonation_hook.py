@@ -75,11 +75,11 @@ class ImpersonationHookWithRequiredSessionTests(AccessesAppTestsBase):
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response.data["code"], "impersonation_session_invalid")
 
-    def full_request(self):
-        # goes through every middleware, including the logging one that also runs the post-auth hooks
+    def full_request(self, method="get", path="/accesses/roles/"):
+        # goes through every middleware, as a real request from the front
         with mock.patch("admin_cohort.services.auth.JWTAuth.authenticate", return_value=self.admin.username):
-            return self.client.get(
-                "/accesses/roles/",
+            return getattr(self.client, method)(
+                path,
                 HTTP_AUTHORIZATION="Bearer some_token",
                 **{f"HTTP_{settings.AUTHORIZATION_METHOD_HEADER}": settings.JWT_AUTH_MODE, "HTTP_X_IMPERSONATE": self.target.username},
             )
@@ -95,6 +95,24 @@ class ImpersonationHookWithRequiredSessionTests(AccessesAppTestsBase):
         response = self.full_request()
         self.assertEqual(response.status_code, 200)
         self.assertGreater(int(response.headers[settings.IMPERSONATION_EXPIRES_IN_HEADER]), 14 * 60)
+
+    def test_a_full_request_pushes_the_expiry_back(self):
+        session = impersonation_service.start(self.admin, self.target)
+        ImpersonationSession.objects.filter(pk=session.pk).update(expiry_datetime=timezone.now() + timedelta(minutes=5))
+        self.full_request()
+        session.refresh_from_db()
+        self.assertGreater(session.expiry_datetime, timezone.now() + timedelta(minutes=14))
+
+    def test_a_token_refresh_does_not_push_the_expiry_back(self):
+        # the front refreshes its token on its own every few minutes: it is not an activity of the admin
+        session = impersonation_service.start(self.admin, self.target)
+        ImpersonationSession.objects.filter(pk=session.pk).update(expiry_datetime=timezone.now() + timedelta(minutes=5))
+        session.refresh_from_db()
+        expiry_datetime = session.expiry_datetime
+        with mock.patch("admin_cohort.services.auth.auth_service.refresh_token", return_value=None):
+            self.full_request(method="post", path="/auth/refresh/")
+        session.refresh_from_db()
+        self.assertEqual(session.expiry_datetime, expiry_datetime)
 
 
 @override_settings(IMPERSONATION_INACTIVITY_TIMEOUT=15, IMPERSONATION_SESSION_REQUIRED=False, PORTHAB_RIGHTS_ENABLED=False)

@@ -30,14 +30,10 @@ def get_trace_id() -> str:
 def get_request_user_id(request) -> str:
     # /!\ local import to avoid Django's loading apps error: AppRegistryNotReady
     from admin_cohort.services.auth import auth_service
-    from rest_framework.exceptions import APIException
 
-    try:
-        result = auth_service.authenticate_http_request(request)
-    except APIException:
-        # a post-auth hook refused the request (e.g. impersonation): DRF refuses it again with a proper response,
-        # raising here, outside DRF, would turn it into a 500
-        return auth_service.get_username_from_request(request) or ANONYMOUS
+    # X-Impersonate ignored: only the views' authentication checks and extends the impersonation session,
+    # so that a view without authentication (e.g. the token refresh) does not keep the session alive
+    result = auth_service.authenticate_http_request(request, ignore_impersonation=True)
     if result is None:
         return ANONYMOUS
     user, _ = result
@@ -77,7 +73,7 @@ class ContextRequestMiddleware:
             }
         )
         if user_id != ANONYMOUS:
-            tag_user(user_id, impersonated=user_id == impersonating)
+            tag_user(user_id, impersonated=impersonating != "-")
         logger.info(f"Request[{trace_id}] {request.method} {request.get_full_path()} | User: {user_id} | Impersonating: {impersonating}")
         with ContextRequestHolder(request):
             start_time = time.perf_counter()

@@ -25,7 +25,7 @@ class ImpersonationServiceTests(TestCase):
         session = impersonation_service.start(self.admin, self.target)
         self.assertEqual(session.impersonator, self.admin)
         self.assertEqual(session.impersonated, self.target)
-        self.assertTrue(session.is_valid())
+        self.assertEqual(impersonation_service.get_valid_session(self.admin, self.target.username), session)
 
     def test_start_revokes_the_previous_valid_session(self):
         previous = impersonation_service.start(self.admin, self.target)
@@ -99,4 +99,4 @@ class ImpersonationServiceTests(TestCase):
         impersonation_service.extend(session, now=timezone.now() + timedelta(minutes=5))
         session.refresh_from_db()
         self.assertIsNotNone(session.revoked_datetime)
-        self.assertFalse(session.is_valid())
+        self.assertIsNone(impersonation_service.get_valid_session(self.admin, self.target.username))
