@@ -16,10 +16,14 @@ logger = logging.getLogger(__name__)
 def impersonate_hook(user: User, headers: Dict[str, str]) -> Optional[User]:
     if settings.IMPERSONATING_HEADER not in headers:
         return user
+    impersonated = headers[settings.IMPERSONATING_HEADER]
     if not impersonation_service.can_impersonate(user):
         # same code as an expired session, so that the front leaves the impersonation (e.g. the right was unticked meanwhile)
+        logger.warning(
+            f"Impersonation refused [{ImpersonationSessionInvalid.default_code}] no right to impersonate "
+            f"| Admin: {user.username} | Impersonated: {impersonated}"
+        )
         raise ImpersonationSessionInvalid()
-    impersonated = headers[settings.IMPERSONATING_HEADER]
     session = get_impersonation_session(user, impersonated)
     try:
         impersonated_user = User.objects.get(username=impersonated)
@@ -40,6 +44,10 @@ def get_impersonation_session(admin: User, impersonated: str) -> Optional[Impers
     if session is not None:
         impersonation_service.extend(session)
     elif settings.IMPERSONATION_SESSION_REQUIRED:
+        logger.warning(
+            f"Impersonation refused [{ImpersonationSessionInvalid.default_code}] no valid session "
+            f"| Admin: {admin.username} | Impersonated: {impersonated}"
+        )
         raise ImpersonationSessionInvalid()
     return session
 

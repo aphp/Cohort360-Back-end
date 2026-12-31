@@ -45,6 +45,12 @@ class ImpersonationHookWithRequiredSessionTests(AccessesAppTestsBase):
         with self.assertRaises(ImpersonationSessionInvalid):
             impersonate_hook(self.admin, self.header())
 
+    def test_the_refusal_without_session_is_logged_with_both_users(self):
+        with self.assertLogs("accesses.utils", level="WARNING") as logs, self.assertRaises(ImpersonationSessionInvalid):
+            impersonate_hook(self.admin, self.header())
+        self.assertIn("no valid session", logs.output[0])
+        self.assertIn(f"Admin: {self.admin.username} | Impersonated: {self.target.username}", logs.output[0])
+
     def test_header_after_the_expiry_is_refused(self):
         session = impersonation_service.start(self.admin, self.target)
         ImpersonationSession.objects.filter(pk=session.pk).update(expiry_datetime=timezone.now() - timedelta(minutes=1))
@@ -67,6 +73,12 @@ class ImpersonationHookWithRequiredSessionTests(AccessesAppTestsBase):
         impersonation_service.start(self.user_t, self.target)
         with self.assertRaises(ImpersonationSessionInvalid):
             impersonate_hook(self.user_t, self.header())
+
+    def test_the_refusal_without_the_right_is_logged_with_both_users(self):
+        with self.assertLogs("accesses.utils", level="WARNING") as logs, self.assertRaises(ImpersonationSessionInvalid):
+            impersonate_hook(self.user_t, self.header())
+        self.assertIn("no right to impersonate", logs.output[0])
+        self.assertIn(f"Admin: {self.user_t.username} | Impersonated: {self.target.username}", logs.output[0])
 
     def test_a_full_admin_without_the_right_is_refused(self):
         role = Role.objects.create(**{**full_admin_role_definition, "name": "FULL ADMIN WITHOUT IMPERSONATION", "right_impersonate": False})
