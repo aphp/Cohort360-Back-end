@@ -107,3 +107,15 @@ class ContextRequestMiddlewareTests(SimpleTestCase):
         request = self.factory.get("/x", **{f"HTTP_{settings.IMPERSONATING_HEADER}": "carol"})
         self.middleware(request)
         self.assertEqual(request.environ["impersonating"], "carol")
+
+    @patch("admin_cohort.middleware.context_request_middleware.tag_user")
+    @patch("admin_cohort.middleware.context_request_middleware.get_request_user_id", return_value="alice")
+    def test_call_tags_the_real_admin_as_impersonating(self, _, tag_user, __):
+        self.middleware(self.factory.get("/x", **{f"HTTP_{settings.IMPERSONATING_HEADER}": "bob"}))
+        tag_user.assert_called_once_with("alice", impersonated=True)
+
+    @patch("admin_cohort.middleware.context_request_middleware.tag_user")
+    @patch("admin_cohort.middleware.context_request_middleware.get_request_user_id", return_value="alice")
+    def test_call_tags_the_user_as_not_impersonating_without_header(self, _, tag_user, __):
+        self.middleware(self.factory.get("/x"))
+        tag_user.assert_called_once_with("alice", impersonated=False)

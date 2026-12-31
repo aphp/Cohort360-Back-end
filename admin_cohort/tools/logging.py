@@ -7,7 +7,7 @@ from logging.handlers import SocketHandler
 from gunicorn.glogging import SafeAtoms
 from django.conf import settings
 
-from admin_cohort.middleware.context_request_middleware import context_request
+from admin_cohort.middleware.context_request_middleware import context_request, get_impersonator_name
 
 
 class RequestHeadersInterceptorFilter(logging.Filter):
@@ -16,7 +16,8 @@ class RequestHeadersInterceptorFilter(logging.Filter):
 
         if request is not None:
             record.request_metadata = {
-                "user_id": not request.user.is_anonymous and request.user.username,
+                # during an impersonation, the real admin
+                "user_id": not request.user.is_anonymous and (get_impersonator_name(request.user) or request.user.username),
                 "impersonating": request.headers.get(settings.IMPERSONATING_HEADER),
                 "trace_id": request.headers.get(settings.TRACE_ID_HEADER, request.META.get(f"HTTP_{settings.TRACE_ID_HEADER}")),
             }
